@@ -235,7 +235,7 @@ const tryUnlinkAvatarFile = async (avatar: {
 export type FindMemberAvatarStateResult =
   | {
       kind: 'ok'
-      member: { id: string; role: string | null; avatarId: number | null }
+      member: { id: string; role: string | null }
     }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
@@ -246,7 +246,7 @@ export async function findMemberForAvatarUpload(
 ): Promise<FindMemberAvatarStateResult> {
   const member = await prisma.member.findUnique({
     where: { twreporter_user_id: userId },
-    select: { id: true, role: true, avatarId: true },
+    select: { id: true, role: true },
   })
   if (!member) return { kind: 'not_found' }
   if (member.role !== 'member' && member.role !== 'admin') {
@@ -257,7 +257,6 @@ export async function findMemberForAvatarUpload(
 
 export type ReplaceMemberAvatarInput = {
   memberId: string
-  prevAvatarId: number | null
   fileBuffer: Buffer
   fileSize: number
   mime: string
@@ -269,7 +268,7 @@ export type ReplaceMemberAvatarInput = {
  * - Write to a temp file
  * - Create the new DB row
  * - Move the file into its final location
- * - Transactionally point the member at it and delete the old row
+ * - Transactionally lock the member, point it at the new row, and delete the avatar it held
  * - Unlink the old file after the transaction commits
  */
 export async function replaceMemberAvatar(
@@ -317,9 +316,16 @@ export async function replaceMemberAvatar(
     } | null = null
 
     await prisma.$transaction(async (tx) => {
-      if (input.prevAvatarId) {
+      // Second replace waits on this row, then deletes the avatar the first
+      // request committed. READ COMMITTED + FOR UPDATE waits, so no retry.
+      const locked = await tx.$queryRaw<Array<{ avatar: number | null }>>(
+        Prisma.sql`SELECT "avatar" FROM "Member" WHERE "id" = ${input.memberId} FOR UPDATE`
+      )
+      const currentAvatarId = locked[0]?.avatar ?? null
+
+      if (currentAvatarId) {
         oldForUnlink = await tx.memberAvatar.findUnique({
-          where: { id: input.prevAvatarId },
+          where: { id: currentAvatarId },
           select: { imageFile_id: true, imageFile_extension: true },
         })
       }
@@ -329,13 +335,9 @@ export async function replaceMemberAvatar(
         data: { avatarId: createdRow!.id },
       })
 
-      if (input.prevAvatarId) {
-        // ponytail: deleteMany ignores a missing row (P2025). Concurrent uploads
-        // can orphan the losing request's new avatar row, because this deletes
-        // the pre-read id. Upgrade: read avatarId inside the transaction and
-        // delete that id.
+      if (currentAvatarId) {
         await tx.memberAvatar.deleteMany({
-          where: { id: input.prevAvatarId },
+          where: { id: currentAvatarId },
         })
       }
     })
