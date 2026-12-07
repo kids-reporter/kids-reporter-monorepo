@@ -330,7 +330,13 @@ export async function replaceMemberAvatar(
       })
 
       if (input.prevAvatarId) {
-        await tx.memberAvatar.delete({ where: { id: input.prevAvatarId } })
+        // ponytail: deleteMany ignores a missing row (P2025). Concurrent uploads
+        // can orphan the losing request's new avatar row, because this deletes
+        // the pre-read id. Upgrade: read avatarId inside the transaction and
+        // delete that id.
+        await tx.memberAvatar.deleteMany({
+          where: { id: input.prevAvatarId },
+        })
       }
     })
 
