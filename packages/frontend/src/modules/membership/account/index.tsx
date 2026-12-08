@@ -32,6 +32,7 @@ import ViewMode from './view-mode'
 function Account() {
   const [isEditMode, setIsEditMode] = useState(false)
   const avatarFileRef = useRef<File | null>(null)
+  const isSavingRef = useRef(false)
 
   const {
     member,
@@ -72,7 +73,7 @@ function Account() {
     handleSubmit,
     reset,
     getFieldState,
-    formState: { isDirty },
+    formState: { isDirty, isSubmitting },
   } = methods
 
   const handleEdit = () => {
@@ -127,7 +128,11 @@ function Account() {
   )
 
   const handleFormSubmit = useCallback(() => {
-    handleSubmit(handleUpdateMemberProfile)()
+    if (isSavingRef.current) return
+    isSavingRef.current = true
+    void handleSubmit(handleUpdateMemberProfile)().finally(() => {
+      isSavingRef.current = false
+    })
   }, [handleSubmit, handleUpdateMemberProfile])
 
   const handleCancel = () => {
@@ -194,6 +199,9 @@ function Account() {
                       size={36}
                       onClick={handleFormSubmit}
                       disabled={!isDirty}
+                      isLoading={isSubmitting}
+                      aria-label={isSubmitting ? '儲存中' : undefined}
+                      className="w-[60px] shrink-0"
                     >
                       儲存
                     </Button>
