@@ -235,7 +235,7 @@ const tryUnlinkAvatarFile = async (avatar: {
 export type FindMemberAvatarStateResult =
   | {
       kind: 'ok'
-      member: { id: string; role: string | null; avatarId: number | null }
+      member: { id: string; role: string | null }
     }
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
@@ -246,7 +246,7 @@ export async function findMemberForAvatarUpload(
 ): Promise<FindMemberAvatarStateResult> {
   const member = await prisma.member.findUnique({
     where: { twreporter_user_id: userId },
-    select: { id: true, role: true, avatarId: true },
+    select: { id: true, role: true },
   })
   if (!member) return { kind: 'not_found' }
   if (member.role !== 'member' && member.role !== 'admin') {
@@ -257,7 +257,6 @@ export async function findMemberForAvatarUpload(
 
 export type ReplaceMemberAvatarInput = {
   memberId: string
-  prevAvatarId: number | null
   fileBuffer: Buffer
   fileSize: number
   mime: string
@@ -269,7 +268,7 @@ export type ReplaceMemberAvatarInput = {
  * - Write to a temp file
  * - Create the new DB row
  * - Move the file into its final location
- * - Transactionally point the member at it and delete the old row
+ * - Transactionally lock the member, point it at the new row, and delete the avatar it held
  * - Unlink the old file after the transaction commits
  */
 export async function replaceMemberAvatar(
@@ -317,9 +316,16 @@ export async function replaceMemberAvatar(
     } | null = null
 
     await prisma.$transaction(async (tx) => {
-      if (input.prevAvatarId) {
+      // Second replace waits on this row, then deletes the avatar the first
+      // request committed. READ COMMITTED + FOR UPDATE waits, so no retry.
+      const locked = await tx.$queryRaw<Array<{ avatar: number | null }>>(
+        Prisma.sql`SELECT "avatar" FROM "Member" WHERE "id" = ${input.memberId} FOR UPDATE`
+      )
+      const currentAvatarId = locked[0]?.avatar ?? null
+
+      if (currentAvatarId) {
         oldForUnlink = await tx.memberAvatar.findUnique({
-          where: { id: input.prevAvatarId },
+          where: { id: currentAvatarId },
           select: { imageFile_id: true, imageFile_extension: true },
         })
       }
@@ -329,8 +335,10 @@ export async function replaceMemberAvatar(
         data: { avatarId: createdRow!.id },
       })
 
-      if (input.prevAvatarId) {
-        await tx.memberAvatar.delete({ where: { id: input.prevAvatarId } })
+      if (currentAvatarId) {
+        await tx.memberAvatar.deleteMany({
+          where: { id: currentAvatarId },
+        })
       }
     })
 
@@ -371,27 +379,37 @@ export type RemoveMemberAvatarResult =
 export async function removeMemberAvatar(
   userId: string
 ): Promise<RemoveMemberAvatarResult> {
-  const member = await prisma.member.findUnique({
-    where: { twreporter_user_id: userId },
-    select: { id: true, avatarId: true },
-  })
-  if (!member?.avatarId) return { kind: 'not_found' }
+  const removed = await prisma.$transaction(async (tx) => {
+    // Same member lock as replace. A replace that commits first leaves a new
+    // avatar id; deleting the id read before this lock throws P2025.
+    const locked = await tx.$queryRaw<
+      Array<{ id: string; avatar: number | null }>
+    >(
+      Prisma.sql`SELECT "id", "avatar" FROM "Member" WHERE "twreporter_user_id" = ${userId} FOR UPDATE`
+    )
+    const row = locked[0]
+    if (!row?.avatar) return null
 
-  const old = await prisma.memberAvatar.findUnique({
-    where: { id: member.avatarId },
-  })
-  if (!old) return { kind: 'not_found' }
+    const avatar = await tx.memberAvatar.findUnique({
+      where: { id: row.avatar },
+      select: { id: true, imageFile_id: true, imageFile_extension: true },
+    })
 
-  await prisma.$transaction([
-    prisma.member.update({
-      where: { id: member.id },
+    await tx.member.update({
+      where: { id: row.id },
       data: { avatarId: null },
-    }),
-    prisma.memberAvatar.delete({ where: { id: old.id } }),
-  ])
+    })
+
+    if (!avatar) return null
+
+    await tx.memberAvatar.deleteMany({ where: { id: avatar.id } })
+    return avatar
+  })
+
+  if (!removed) return { kind: 'not_found' }
 
   // Only unlink the file after the DB transaction succeeds.
-  await tryUnlinkAvatarFile(old)
+  await tryUnlinkAvatarFile(removed)
 
-  return { kind: 'ok', data: { id: String(old.id) } }
+  return { kind: 'ok', data: { id: String(removed.id) } }
 }
