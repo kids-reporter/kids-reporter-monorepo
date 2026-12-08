@@ -200,6 +200,7 @@ function Account() {
                       onClick={handleFormSubmit}
                       disabled={!isDirty}
                       isLoading={isSubmitting}
+                      className="w-[60px] shrink-0"
                     >
                       儲存
                     </Button>
