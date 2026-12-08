@@ -220,7 +220,6 @@ export function createV1MembersRouter() {
 
       const created = await replaceMemberAvatar({
         memberId: found.member.id,
-        prevAvatarId: found.member.avatarId,
         fileBuffer: file.buffer,
         fileSize: file.size,
         mime: file.mimetype,
