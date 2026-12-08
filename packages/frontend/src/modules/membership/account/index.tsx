@@ -200,6 +200,8 @@ function Account() {
                       onClick={handleFormSubmit}
                       disabled={!isDirty}
                       isLoading={isSubmitting}
+                      aria-label={isSubmitting ? '儲存中' : undefined}
+                      className="w-[60px] shrink-0"
                     >
                       儲存
                     </Button>
