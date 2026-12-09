@@ -656,15 +656,16 @@ const listConfigurations: ListConfig<any> = list({
         }
       }
 
-      const session = context.session
+      // Keystone sessions carry string IDs, while Prisma's User.id is an Int.
+      const userId = Number(context.session.itemId)
       if (operation === 'create') {
-        resolvedData.createdBy = { connect: { id: session.itemId } }
+        resolvedData.createdBy = { connect: { id: userId } }
       }
       if (operation === 'update') {
         if (inputData?.onlineUsers) {
           resolvedData.updatedAt = item.updatedAt
         } else {
-          resolvedData.updatedBy = { connect: { id: session.itemId } }
+          resolvedData.updatedBy = { connect: { id: userId } }
         }
       }
 
