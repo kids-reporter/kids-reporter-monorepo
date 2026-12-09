@@ -47,16 +47,20 @@ const getAllowOrigins = (cors: string) => {
   }
 }
 
+// ponytail: unknown GO_API_ENV values stay on staging, matching local .env. Add a host when a new env gets its own go-api.
+export function goApiOrigin(goApiEnv: string | undefined): string {
+  if (goApiEnv === 'prod') return 'https://go-api.twreporter.org'
+  if (goApiEnv === 'dev') return 'https://dev-go-api.twreporter.org'
+  return 'https://staging-go-api.twreporter.org'
+}
+
 const envVar = {
   gcp: {
     projectId: GCP_PROJECT_ID || 'kids-reporter',
   },
   apis: {
     goApi: {
-      origin:
-        GO_API_ENV === 'prod'
-          ? 'https://go-api.twreporter.org'
-          : 'https://staging-go-api.twreporter.org',
+      origin: goApiOrigin(GO_API_ENV),
     },
     requestTimeoutMs,
   },
