@@ -3,7 +3,7 @@ import { emitStructured } from '@kids-reporter/logger'
 const {
   GCP_PROJECT_ID,
   CORS_ALLOW_ORIGINS,
-  GO_API_ENV,
+  GO_API_ORIGIN,
   REQUEST_TIMEOUT_MS,
   GCS_ORIGIN,
   GO_API_JWT_SECRET,
@@ -11,17 +11,17 @@ const {
   GO_API_JWT_AUDIENCE,
   IMAGES_STORAGE_PATH,
   IS_PREVIEW_SERVER,
-  CURRENT_ENVIRONMENT,
+  APP_ENVIRONMENT,
   BASE_PATH,
 } = process.env
 
 const isPreviewServer = IS_PREVIEW_SERVER === 'true'
 
-const normalizedCurrentEnvironment = CURRENT_ENVIRONMENT?.trim().toLowerCase()
+const normalizedAppEnvironment = APP_ENVIRONMENT?.trim().toLowerCase()
 const openApiEnabledEnvironments = new Set(['local', 'dev', 'staging'])
 // only enable OpenAPI in explicitly allowed non-production environments
 const enableOpenApi = openApiEnabledEnvironments.has(
-  normalizedCurrentEnvironment || ''
+  normalizedAppEnvironment || ''
 )
 
 const parsedRequestTimeoutMs = Number(REQUEST_TIMEOUT_MS)
@@ -53,10 +53,7 @@ const envVar = {
   },
   apis: {
     goApi: {
-      origin:
-        GO_API_ENV === 'prod'
-          ? 'https://go-api.twreporter.org'
-          : 'https://staging-go-api.twreporter.org',
+      origin: GO_API_ORIGIN || 'https://staging-go-api.twreporter.org',
     },
     requestTimeoutMs,
   },
