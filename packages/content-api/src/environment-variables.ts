@@ -3,7 +3,7 @@ import { emitStructured } from '@kids-reporter/logger'
 const {
   GCP_PROJECT_ID,
   CORS_ALLOW_ORIGINS,
-  GO_API_ENV,
+  GO_API_ORIGIN,
   REQUEST_TIMEOUT_MS,
   GCS_ORIGIN,
   GO_API_JWT_SECRET,
@@ -11,17 +11,17 @@ const {
   GO_API_JWT_AUDIENCE,
   IMAGES_STORAGE_PATH,
   IS_PREVIEW_SERVER,
-  CURRENT_ENVIRONMENT,
+  APP_ENVIRONMENT,
   BASE_PATH,
 } = process.env
 
 const isPreviewServer = IS_PREVIEW_SERVER === 'true'
 
-const normalizedCurrentEnvironment = CURRENT_ENVIRONMENT?.trim().toLowerCase()
+const normalizedAppEnvironment = APP_ENVIRONMENT?.trim().toLowerCase()
 const openApiEnabledEnvironments = new Set(['local', 'dev', 'staging'])
 // only enable OpenAPI in explicitly allowed non-production environments
 const enableOpenApi = openApiEnabledEnvironments.has(
-  normalizedCurrentEnvironment || ''
+  normalizedAppEnvironment || ''
 )
 
 const parsedRequestTimeoutMs = Number(REQUEST_TIMEOUT_MS)
@@ -47,20 +47,13 @@ const getAllowOrigins = (cors: string) => {
   }
 }
 
-// ponytail: unknown GO_API_ENV values stay on staging, matching local .env. Add a host when a new env gets its own go-api.
-export function goApiOrigin(goApiEnv: string | undefined): string {
-  if (goApiEnv === 'prod') return 'https://go-api.twreporter.org'
-  if (goApiEnv === 'dev') return 'https://dev-go-api.twreporter.org'
-  return 'https://staging-go-api.twreporter.org'
-}
-
 const envVar = {
   gcp: {
     projectId: GCP_PROJECT_ID || 'kids-reporter',
   },
   apis: {
     goApi: {
-      origin: goApiOrigin(GO_API_ENV),
+      origin: GO_API_ORIGIN || 'https://staging-go-api.twreporter.org',
     },
     requestTimeoutMs,
   },
