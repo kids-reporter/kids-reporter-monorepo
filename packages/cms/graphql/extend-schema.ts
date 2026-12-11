@@ -445,10 +445,6 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
       return resolveUpdate(source, args, context, info)
     }
 
-    // Standard Post mutations still write without advancing the revision.
-    if (process.env.NODE_ENV !== 'development') {
-      throw new GraphQLError('文章版本功能目前僅開放開發環境')
-    }
     const postId = Number(args.where.id)
     if (
       baseRevision === null ||
