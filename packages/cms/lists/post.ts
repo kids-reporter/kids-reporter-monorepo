@@ -117,6 +117,11 @@ export const canUpdatePost = allowRoles([
   RoleEnum.CronjobHeadlessAccount,
 ])
 
+const revisionPreviewEnabled = process.env.NODE_ENV === 'development'
+const revisionFieldView = revisionPreviewEnabled
+  ? './lists/views/post-field-revision'
+  : undefined
+
 const listConfigurations: ListConfig<any> = list({
   fields: {
     slug: slugConfig,
@@ -138,9 +143,17 @@ const listConfigurations: ListConfig<any> = list({
           return typeof item.revision === 'number' ? item.revision : null
         },
       }),
+      graphql: {
+        // Include the controller's baseRevision in Save even when it is unchanged.
+        isNonNull: { update: revisionPreviewEnabled },
+      },
       ui: {
+        views: './lists/views/post-revision',
         createView: { fieldMode: 'hidden' },
-        itemView: { fieldMode: 'hidden' },
+        itemView: {
+          fieldMode: revisionPreviewEnabled ? 'read' : 'hidden',
+          fieldPosition: 'sidebar',
+        },
         listView: { fieldMode: 'hidden' },
       },
     }),
@@ -234,6 +247,7 @@ const listConfigurations: ListConfig<any> = list({
         richTextEditorButtonNames.anchor,
       ],
       ui: {
+        views: revisionFieldView,
         listView: {
           fieldMode: 'hidden',
         },
@@ -248,6 +262,7 @@ const listConfigurations: ListConfig<any> = list({
         richTextEditorButtonNames.newsReading,
       ],
       ui: {
+        views: revisionFieldView,
         listView: {
           fieldMode: 'hidden',
         },
