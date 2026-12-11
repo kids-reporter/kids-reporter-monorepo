@@ -4,11 +4,17 @@ import { emitStructured } from '@kids-reporter/logger'
 import _errors from '@twreporter/errors'
 import axios, { AxiosError } from 'axios'
 import { convertFromRaw } from 'draft-js'
-import { GraphQLError } from 'graphql'
+import { extendSchema, GraphQLError, type GraphQLSchema, parse } from 'graphql'
 
 import { RoleEnum } from '../constants/role-enum'
 import envVar from '../environment-variables'
 import type { Context } from '../types/index'
+import {
+  type PostFieldRevisions,
+  type PostRevisionField,
+  postRevisionInputs,
+} from './post-revision-fields'
+import { saveVersionedPostUpdate } from './save-post-revision'
 
 const systemPrompt = `你是一位具有幽默感的閱讀陪伴精靈和出題助理，請回傳 JSON，格式固定如下：
 {
@@ -43,7 +49,7 @@ ${content}
 `
 }
 
-export const extendGraphqlSchema = graphql.extend(() => {
+const extendQueriesAndMutations = graphql.extend(() => {
   return {
     mutation: {
       generatePostQuestions: graphql.field({
@@ -400,3 +406,62 @@ export const extendGraphqlSchema = graphql.extend(() => {
     type: {},
   }
 })
+
+export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
+  const schema = extendSchema(
+    extendQueriesAndMutations(baseSchema),
+    parse(`
+      extend input PostUpdateInput {
+        baseRevision: Int
+        ${Object.values(postRevisionInputs)
+          .map((input) => `${input}: Int`)
+          .join('\n')}
+      }
+    `)
+  )
+  const updatePost = schema.getMutationType()?.getFields().updatePost
+  const resolveUpdate = updatePost?.resolve
+  if (!updatePost || !resolveUpdate) {
+    throw new Error('Keystone updatePost resolver is unavailable')
+  }
+
+  updatePost.resolve = (source, args, context: Context, info) => {
+    const { baseRevision, ...data } = args.data
+    const fieldBaseRevisions: PostFieldRevisions = {}
+    for (const [field, input] of Object.entries(postRevisionInputs)) {
+      const revision = data[input]
+      if (revision === undefined) continue
+      delete data[input]
+      if (
+        typeof baseRevision !== 'number' ||
+        typeof revision !== 'number' ||
+        revision <= baseRevision
+      ) {
+        throw new GraphQLError('請重新確認欄位版本後再儲存')
+      }
+      fieldBaseRevisions[field as PostRevisionField] = revision
+    }
+    if (baseRevision === undefined) {
+      return resolveUpdate(source, args, context, info)
+    }
+
+    const postId = Number(args.where.id)
+    if (
+      baseRevision === null ||
+      baseRevision < 1 ||
+      !Number.isSafeInteger(postId) ||
+      postId <= 0 ||
+      String(postId) !== String(args.where.id)
+    ) {
+      throw new GraphQLError('版本化儲存需要文章 ID 和基準版號')
+    }
+    return saveVersionedPostUpdate(
+      context,
+      postId,
+      { baseRevision, fieldBaseRevisions, changes: data },
+      (tx, changes) =>
+        resolveUpdate(source, { ...args, data: changes }, tx, info)
+    )
+  }
+  return schema
+}

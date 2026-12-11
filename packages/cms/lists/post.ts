@@ -1,6 +1,7 @@
 import { graphql, group, list } from '@keystone-6/core'
 import {
   checkbox,
+  integer,
   json,
   relationship,
   select,
@@ -15,6 +16,7 @@ import {
 } from '@kids-reporter/cms-core'
 
 import envVars from '../environment-variables'
+import { postRevisionFields } from '../graphql/post-revision-fields'
 import { slugConfig } from './config'
 import {
   allowAllRoles,
@@ -108,9 +110,50 @@ const aiDialog = virtual({
   },
 })
 
+export const canUpdatePost = allowRoles([
+  RoleEnum.Owner,
+  RoleEnum.Admin,
+  RoleEnum.Editor,
+  RoleEnum.CronjobHeadlessAccount,
+])
+
+const revisionFieldView = './lists/views/post-field-revision'
+
 const listConfigurations: ListConfig<any> = list({
   fields: {
     slug: slugConfig,
+    revision: integer({
+      defaultValue: 1,
+      validation: { isRequired: true },
+      graphql: { omit: true },
+      ui: {
+        createView: { fieldMode: 'hidden' },
+        itemView: { fieldMode: 'hidden' },
+        listView: { fieldMode: 'hidden' },
+      },
+    }),
+    baseRevision: virtual({
+      label: '編輯基準版本',
+      field: graphql.field({
+        type: graphql.Int,
+        resolve(item: Record<string, unknown>) {
+          return typeof item.revision === 'number' ? item.revision : null
+        },
+      }),
+      graphql: {
+        // Include the controller's baseRevision in Save even when it is unchanged.
+        isNonNull: { update: true },
+      },
+      ui: {
+        views: './lists/views/post-revision',
+        createView: { fieldMode: 'hidden' },
+        itemView: {
+          fieldMode: 'read',
+          fieldPosition: 'sidebar',
+        },
+        listView: { fieldMode: 'hidden' },
+      },
+    }),
     title: text({
       label: '標題',
       validation: { isRequired: true },
@@ -181,7 +224,7 @@ const listConfigurations: ListConfig<any> = list({
       many: false,
     }),
     brief: customFields.richTextEditor({
-      label: '前言',
+      label: postRevisionFields.brief.label,
       disabledButtons: [
         richTextEditorButtonNames.blockquote,
         richTextEditorButtonNames.code,
@@ -201,13 +244,14 @@ const listConfigurations: ListConfig<any> = list({
         richTextEditorButtonNames.anchor,
       ],
       ui: {
+        views: revisionFieldView,
         listView: {
           fieldMode: 'hidden',
         },
       },
     }),
     content: customFields.richTextEditor({
-      label: '內文',
+      label: postRevisionFields.content.label,
       disabledButtons: [
         richTextEditorButtonNames.h2,
         richTextEditorButtonNames.code,
@@ -215,6 +259,7 @@ const listConfigurations: ListConfig<any> = list({
         richTextEditorButtonNames.newsReading,
       ],
       ui: {
+        views: revisionFieldView,
         listView: {
           fieldMode: 'hidden',
         },
@@ -594,12 +639,7 @@ const listConfigurations: ListConfig<any> = list({
         RoleEnum.Editor,
         RoleEnum.Contributor,
       ]),
-      update: allowRoles([
-        RoleEnum.Owner,
-        RoleEnum.Admin,
-        RoleEnum.Editor,
-        RoleEnum.CronjobHeadlessAccount,
-      ]),
+      update: canUpdatePost,
       delete: allowRoles([RoleEnum.Owner, RoleEnum.Admin, RoleEnum.Editor]),
     },
   },
@@ -656,15 +696,16 @@ const listConfigurations: ListConfig<any> = list({
         }
       }
 
-      const session = context.session
+      // Keystone sessions carry string IDs, while Prisma's User.id is an Int.
+      const userId = Number(context.session.itemId)
       if (operation === 'create') {
-        resolvedData.createdBy = { connect: { id: session.itemId } }
+        resolvedData.createdBy = { connect: { id: userId } }
       }
       if (operation === 'update') {
         if (inputData?.onlineUsers) {
           resolvedData.updatedAt = item.updatedAt
         } else {
-          resolvedData.updatedBy = { connect: { id: session.itemId } }
+          resolvedData.updatedBy = { connect: { id: userId } }
         }
       }
 
