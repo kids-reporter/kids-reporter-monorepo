@@ -8,8 +8,8 @@ This is a Cloud Run service that resizes images uploaded to a Cloud Storage buck
 - `TARGET_FOLDER`: The folder name of the resized images, default to `images`
 - `TARGET_SIZES`: The sizes of the resized images, separated by comma, default to `2000,1200,800,400`
 - `SLACK_LOG_HOOK`: The Slack webhook URL for logging
-- `PROJECT_ID`: The GCP project ID (unnessecary if running on Cloud Run with correct service account)
-- `KEY_FILENAME`: The path to the GCP service account key file (unnessecary if running on Cloud Run with correct service account)
+- `PROJECT_ID`: The GCP project ID. Cloud Run uses the service's own runtime service account (`sa-kids-nonprod-runtime` or `sa-kids-prod-runtime`).
+- `KEY_FILENAME`: Not set for deployment. GCS access uses the runtime service account. Local runs may still pass a key file when both `PROJECT_ID` and `KEY_FILENAME` are set.
 
 ## Deploy
 
@@ -19,22 +19,16 @@ provisioning, and rollout instructions.
 
 ### Eventarc
 
-Cloud Audit Logs
+Eventarc triggers are configured outside this repository. See [deploy/README.md](deploy/README.md). Each environment trigger watches GCS object-create audit logs and sends them to that environment's image-resizer Cloud Run service.
 
-```bash
-gcloud eventarc triggers create imageresizer-cal \
---location=asia-east1 \
---service-account=496849015885-compute@developer.gserviceaccount.com \
---destination-run-service=prod-image-resizer \
---destination-run-region=asia-east1 \
---destination-run-path="/" \
---event-filters="type=google.cloud.audit.log.v1.written" \
---event-filters="serviceName=storage.googleapis.com" \
---event-filters="methodName=storage.objects.create" \
---event-filters-path-pattern="resourceName=projects/_/buckets/kids-storage.twreporter.org/objects/images/*"
-```
+The existing prod trigger matches Cloud Audit Logs with:
 
-The source folder is set here in Eventarc filter. The target folder is set in the environment variable `TARGET_FOLDER`.
+- `type`: `google.cloud.audit.log.v1.written`
+- `serviceName`: `storage.googleapis.com`
+- `methodName`: `storage.objects.create`
+- path pattern: `resourceName=projects/_/buckets/kids-storage.twreporter.org/objects/images/*`
+
+The source folder is set in the Eventarc filter. The target folder is set in the environment variable `TARGET_FOLDER`.
 
 Example event payload:
 
