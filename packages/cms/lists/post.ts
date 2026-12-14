@@ -1,6 +1,7 @@
 import { graphql, group, list } from '@keystone-6/core'
 import {
   checkbox,
+  integer,
   json,
   relationship,
   select,
@@ -111,6 +112,16 @@ const aiDialog = virtual({
 const listConfigurations: ListConfig<any> = list({
   fields: {
     slug: slugConfig,
+    revision: integer({
+      defaultValue: 1,
+      validation: { isRequired: true },
+      graphql: { omit: true },
+      ui: {
+        createView: { fieldMode: 'hidden' },
+        itemView: { fieldMode: 'hidden' },
+        listView: { fieldMode: 'hidden' },
+      },
+    }),
     title: text({
       label: '標題',
       validation: { isRequired: true },
