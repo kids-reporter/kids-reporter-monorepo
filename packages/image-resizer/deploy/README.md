@@ -16,7 +16,8 @@ service as `sa-kids-nonprod-eventarc` for dev and staging, and as
 runtime service account. [scripts/setup-infra.sh](../scripts/setup-infra.sh)
 creates those accounts, grants Eventarc Event Receiver
 (`roles/eventarc.eventReceiver`) and `roles/run.invoker`, updates the
-existing triggers, and sets the prod trigger subscription dead letter to
+existing triggers, restores the dev and staging acknowledgement deadline
+to 200 seconds, and sets the prod trigger subscription dead letter to
 `image-resizer-failed`.
 
 ## Public Configuration

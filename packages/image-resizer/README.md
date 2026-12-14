@@ -27,7 +27,7 @@ Run the script from the application repo root:
 bash packages/image-resizer/scripts/setup-infra.sh --apply YOUR_ACCOUNT_EMAIL
 ```
 
-The script creates `sa-kids-nonprod-eventarc` and `sa-kids-prod-eventarc` when they are missing, grants Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project, grants the Pub/Sub service agent `roles/iam.serviceAccountTokenCreator` on each of those accounts, and grants `roles/run.invoker` on the destination service. It then updates the existing trigger service account. It does not recreate triggers or change trigger names or filters. It sets the prod trigger subscription dead letter to `image-resizer-failed` with a maximum of 5 delivery attempts, and leaves that subscription's ack deadline and retry policy unchanged.
+The script creates `sa-kids-nonprod-eventarc` and `sa-kids-prod-eventarc` when they are missing, grants Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project, grants the Pub/Sub service agent `roles/iam.serviceAccountTokenCreator` on each of those accounts, and grants `roles/run.invoker` on the destination service. It then updates the existing trigger service account. It does not recreate triggers or change trigger names or filters. Updating a trigger service account can reset the subscription acknowledgement deadline, so the script sets the dev and staging deadlines back to 200 seconds. It sets the prod trigger subscription dead letter to `image-resizer-failed` with a maximum of 5 delivery attempts, leaves the prod acknowledgement deadline unchanged, and leaves retry policies unchanged.
 
 The caller is the Eventarc trigger service account, not the Cloud Run runtime service account. Dev and staging use `sa-kids-nonprod-eventarc@kids-reporter.iam.gserviceaccount.com`. Prod uses `sa-kids-prod-eventarc@kids-reporter.iam.gserviceaccount.com`. Each trigger service account has Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project and `roles/run.invoker` on its destination service.
 
@@ -84,5 +84,5 @@ Example event payload:
 Eventarc will automatically create a Pub/Sub topic and a subscription for the trigger. To ensure the large images are processed:
 
 - `Acknowledgement deadline` must be set to a large number, e.g. 200 seconds. (default 10)
-- Enable `Dead lettering` for failed messages. Dev, staging, and prod use the topic `image-resizer-failed`, with a maximum of 5 delivery attempts. `scripts/setup-infra.sh` sets this dead letter on the prod trigger subscription and leaves its ack deadline and retry policy unchanged.
+- Enable `Dead lettering` for failed messages. Dev, staging, and prod use the topic `image-resizer-failed`, with a maximum of 5 delivery attempts. `scripts/setup-infra.sh` sets this dead letter on the prod trigger subscription, restores the dev and staging acknowledgement deadline to 200 seconds, and leaves retry policies unchanged.
 - In Retry policy, `Minimum backoff` must be set to a large number, e.g. 100 seconds. (default 10)

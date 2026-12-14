@@ -3,8 +3,9 @@ set -euo pipefail
 
 # Moves the existing image-resizer Eventarc triggers off the default compute
 # service account, and sets the prod trigger subscription dead letter to
-# image-resizer-failed. Does not recreate triggers or change filters, ack
-# deadlines, or retry policies.
+# image-resizer-failed. Does not recreate triggers or change filters or retry
+# policies. Updating a trigger service account can reset the subscription ack
+# deadline, so dev and staging are set back to 200 seconds.
 project=kids-reporter
 region=asia-east1
 project_number=496849015885
@@ -13,7 +14,7 @@ pubsub_sa="service-${project_number}@gcp-sa-pubsub.iam.gserviceaccount.com"
 
 if [[ $# -ne 2 || "${1:-}" != --apply || "${2:-}" != *@* || "${2:-}" == -* ]]; then
   echo "Usage: bash $0 --apply YOUR_ACCOUNT_EMAIL"
-  echo "Creates the Eventarc trigger service accounts, grants Eventarc Event Receiver and roles/run.invoker, updates the existing image-resizer triggers, and sets the prod subscription dead letter to image-resizer-failed."
+  echo "Creates the Eventarc trigger service accounts, grants Eventarc Event Receiver and roles/run.invoker, updates the existing image-resizer triggers, restores the dev and staging ack deadline to 200 seconds, and sets the prod subscription dead letter to image-resizer-failed."
   exit 1
 fi
 
@@ -149,6 +150,32 @@ while [[ "$index" -lt 3 ]]; do
   IFS=$'\t' read -r sa dest path trigger_region <<< "$settings"
   if [[ "$sa" != "$email" || "$dest" != "$service" || "$path" != "/" || "$trigger_region" != "$region" ]]; then
     echo "Eventarc trigger did not reach the expected identity: $trigger service=${dest} path=${path} region=${trigger_region} serviceAccount=${sa}" >&2
+    exit 1
+  fi
+  index=$((index + 1))
+done
+
+index=0
+while [[ "$index" -lt 2 ]]; do
+  trigger="${triggers[$index]}"
+  subscription="$(gcloud eventarc triggers describe "$trigger" "${gcloud_args[@]}" --location="$region" \
+    --format='value(transport.pubsub.subscription)')"
+  subscription="${subscription##*/}"
+  if [[ -z "$subscription" ]]; then
+    echo "Missing Pub/Sub subscription for Eventarc trigger: $trigger" >&2
+    exit 1
+  fi
+  current_ack="$(gcloud pubsub subscriptions describe "$subscription" "${gcloud_args[@]}" \
+    --format='value(ackDeadlineSeconds)')"
+  if [[ "$current_ack" != 200 ]]; then
+    echo "Restore subscription ack deadline: $subscription -> 200"
+    gcloud pubsub subscriptions update "$subscription" "${gcloud_args[@]}" \
+      --ack-deadline=200 --format=none
+  fi
+  current_ack="$(gcloud pubsub subscriptions describe "$subscription" "${gcloud_args[@]}" \
+    --format='value(ackDeadlineSeconds)')"
+  if [[ "$current_ack" != 200 ]]; then
+    echo "Subscription ack deadline did not reach the expected setting: $subscription ack=${current_ack}" >&2
     exit 1
   fi
   index=$((index + 1))
