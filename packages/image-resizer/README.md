@@ -21,6 +21,14 @@ provisioning, and rollout instructions.
 
 Eventarc triggers are configured by [scripts/setup-infra.sh](scripts/setup-infra.sh). See [deploy/README.md](deploy/README.md). Each environment trigger watches GCS object-create audit logs and sends them to that environment's image-resizer Cloud Run service.
 
+Run the script from the application repo root:
+
+```bash
+bash packages/image-resizer/scripts/setup-infra.sh --apply YOUR_ACCOUNT_EMAIL
+```
+
+The script creates `sa-kids-nonprod-eventarc` and `sa-kids-prod-eventarc` when they are missing, grants Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project, grants the Pub/Sub service agent `roles/iam.serviceAccountTokenCreator` on each of those accounts, and grants `roles/run.invoker` on the destination service. It then updates the existing trigger service account. It does not recreate triggers or change trigger names or filters. It sets the prod trigger subscription dead letter to `image-resizer-failed` with a maximum of 5 delivery attempts, and leaves that subscription's ack deadline and retry policy unchanged.
+
 The caller is the Eventarc trigger service account, not the Cloud Run runtime service account. Dev and staging use `sa-kids-nonprod-eventarc@kids-reporter.iam.gserviceaccount.com`. Prod uses `sa-kids-prod-eventarc@kids-reporter.iam.gserviceaccount.com`. Each trigger service account has Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project and `roles/run.invoker` on its destination service.
 
 The existing prod trigger matches Cloud Audit Logs with:
