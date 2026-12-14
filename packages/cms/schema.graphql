@@ -166,6 +166,7 @@ input UserCreateInput {
 type Post {
   id: ID!
   slug: String
+  baseRevision: Int
   title: String
   subtitle: String
   status: String
@@ -353,6 +354,9 @@ input PostUpdateInput {
   updatedAt: DateTime
   createdBy: UserRelateToOneForUpdateInput
   updatedBy: UserRelateToOneForUpdateInput
+  baseRevision: Int
+  briefBaseRevision: Int
+  contentBaseRevision: Int
 }
 
 input ProjectRelateToOneForUpdateInput {

@@ -16,6 +16,7 @@ import {
 } from '@kids-reporter/cms-core'
 
 import envVars from '../environment-variables'
+import { postRevisionFields } from '../graphql/post-revision-fields'
 import { slugConfig } from './config'
 import {
   allowAllRoles,
@@ -109,6 +110,13 @@ const aiDialog = virtual({
   },
 })
 
+export const canUpdatePost = allowRoles([
+  RoleEnum.Owner,
+  RoleEnum.Admin,
+  RoleEnum.Editor,
+  RoleEnum.CronjobHeadlessAccount,
+])
+
 const listConfigurations: ListConfig<any> = list({
   fields: {
     slug: slugConfig,
@@ -116,6 +124,20 @@ const listConfigurations: ListConfig<any> = list({
       defaultValue: 1,
       validation: { isRequired: true },
       graphql: { omit: true },
+      ui: {
+        createView: { fieldMode: 'hidden' },
+        itemView: { fieldMode: 'hidden' },
+        listView: { fieldMode: 'hidden' },
+      },
+    }),
+    baseRevision: virtual({
+      label: '編輯基準版本',
+      field: graphql.field({
+        type: graphql.Int,
+        resolve(item: Record<string, unknown>) {
+          return typeof item.revision === 'number' ? item.revision : null
+        },
+      }),
       ui: {
         createView: { fieldMode: 'hidden' },
         itemView: { fieldMode: 'hidden' },
@@ -192,7 +214,7 @@ const listConfigurations: ListConfig<any> = list({
       many: false,
     }),
     brief: customFields.richTextEditor({
-      label: '前言',
+      label: postRevisionFields.brief.label,
       disabledButtons: [
         richTextEditorButtonNames.blockquote,
         richTextEditorButtonNames.code,
@@ -218,7 +240,7 @@ const listConfigurations: ListConfig<any> = list({
       },
     }),
     content: customFields.richTextEditor({
-      label: '內文',
+      label: postRevisionFields.content.label,
       disabledButtons: [
         richTextEditorButtonNames.h2,
         richTextEditorButtonNames.code,
@@ -605,12 +627,7 @@ const listConfigurations: ListConfig<any> = list({
         RoleEnum.Editor,
         RoleEnum.Contributor,
       ]),
-      update: allowRoles([
-        RoleEnum.Owner,
-        RoleEnum.Admin,
-        RoleEnum.Editor,
-        RoleEnum.CronjobHeadlessAccount,
-      ]),
+      update: canUpdatePost,
       delete: allowRoles([RoleEnum.Owner, RoleEnum.Admin, RoleEnum.Editor]),
     },
   },
