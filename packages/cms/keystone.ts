@@ -42,6 +42,17 @@ const authConfig = withAuth(
       idField: {
         kind: 'autoincrement',
       },
+      extendPrismaSchema: (schema) => /* prisma */ `${schema}
+model PostRevision {
+  postId    Int
+  revision  Int
+  createdAt DateTime @default(now())
+  actorId   Int?
+  snapshot  Json
+
+  @@id([postId, revision])
+}
+`,
       // Temporary observability check to confirm PostgreSQL sessions are
       // actually encrypted before Cloud SQL is switched to ENCRYPTED_ONLY.
       // Safe to remove (or trim down to just `encrypted`/`version`) once
