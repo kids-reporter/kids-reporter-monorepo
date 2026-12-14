@@ -19,7 +19,9 @@ provisioning, and rollout instructions.
 
 ### Eventarc
 
-Eventarc triggers are configured outside this repository. See [deploy/README.md](deploy/README.md). Each environment trigger watches GCS object-create audit logs and sends them to that environment's image-resizer Cloud Run service.
+Eventarc triggers are configured by [scripts/setup-infra.sh](scripts/setup-infra.sh). See [deploy/README.md](deploy/README.md). Each environment trigger watches GCS object-create audit logs and sends them to that environment's image-resizer Cloud Run service.
+
+The caller is the Eventarc trigger service account, not the Cloud Run runtime service account. Dev and staging use `sa-kids-nonprod-eventarc@kids-reporter.iam.gserviceaccount.com`. Prod uses `sa-kids-prod-eventarc@kids-reporter.iam.gserviceaccount.com`. Each trigger service account has Eventarc Event Receiver (`roles/eventarc.eventReceiver`) on the project and `roles/run.invoker` on its destination service.
 
 The existing prod trigger matches Cloud Audit Logs with:
 
@@ -74,5 +76,5 @@ Example event payload:
 Eventarc will automatically create a Pub/Sub topic and a subscription for the trigger. To ensure the large images are processed:
 
 - `Acknowledgement deadline` must be set to a large number, e.g. 200 seconds. (default 10)
-- Enable `Dead lettering` for failed messages
+- Enable `Dead lettering` for failed messages. Dev, staging, and prod use the topic `image-resizer-failed`, with a maximum of 5 delivery attempts. `scripts/setup-infra.sh` sets this dead letter on the prod trigger subscription and leaves its ack deadline and retry policy unchanged.
 - In Retry policy, `Minimum backoff` must be set to a large number, e.g. 100 seconds. (default 10)
