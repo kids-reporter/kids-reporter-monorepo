@@ -10,7 +10,15 @@ Cloud Run service name is derived as `${_ENV}-image-resizer`.
 Unlike the other services, this one is invoked by an Eventarc trigger
 (GCS object-create audit log event on the environment's storage bucket), not
 directly by users or a load balancer — ingress should be restricted
-accordingly (not `internal-and-cloud-load-balancing`).
+accordingly (not `internal-and-cloud-load-balancing`). The trigger calls the
+service as `sa-kids-nonprod-eventarc` for dev and staging, and as
+`sa-kids-prod-eventarc` for prod. That identity is separate from the
+runtime service account. [scripts/setup-infra.sh](../scripts/setup-infra.sh)
+creates those accounts, grants Eventarc Event Receiver
+(`roles/eventarc.eventReceiver`) and `roles/run.invoker`, updates the
+existing triggers, restores the dev and staging acknowledgement deadline
+to 200 seconds, and sets the prod trigger subscription dead letter to
+`image-resizer-failed`.
 
 ## Public Configuration
 
@@ -27,7 +35,7 @@ three files — none of them vary by environment in the app itself. What
 actually differs per environment is which GCS bucket the Eventarc trigger
 watches (`dev-kids-storage.twreporter.org` /
 `staging-kids-storage.twreporter.org` / `kids-storage.twreporter.org`),
-which is infra/trigger configuration outside this repo, not an app env var.
+which is trigger configuration managed by `scripts/setup-infra.sh`, not an app env var.
 `PORT` is provided by Cloud Run and is intentionally not managed here.
 `KEY_FILENAME` is intentionally not set — the Cloud Run service's own
 runtime service account identity is used instead. Passwords must not be
