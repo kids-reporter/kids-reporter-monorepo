@@ -8,6 +8,8 @@ export const postRevisionFields = {
 export type PostRevisionField = keyof typeof postRevisionFields
 export type PostFieldRevisions = Partial<Record<PostRevisionField, number>>
 
+export const checkLatestPostRevisionLabel = '檢查新版'
+
 // Use the same button label in the form and in conflict messages.
 export function compareSavedFieldLabel(label: string) {
   return `比較已儲存的${label}`

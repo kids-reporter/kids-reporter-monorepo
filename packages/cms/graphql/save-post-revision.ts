@@ -6,6 +6,7 @@ import type { Context } from '../types'
 import { sameDraftValue } from './draft-revision'
 import { mergePostChanges } from './merge-post-changes'
 import {
+  checkLatestPostRevisionLabel,
   compareSavedFieldLabel,
   type PostFieldRevisions,
   type PostRevisionField,
@@ -32,7 +33,7 @@ async function lockPostForRevision(txContext: Context, postId: number) {
 
   return txContext.prisma.post.findUniqueOrThrow({
     where: { id: postId },
-    select: { ...postRevisionSelect, revision: true },
+    select: { ...postRevisionSelect, revision: true, updatedAt: true },
   })
 }
 
@@ -132,11 +133,12 @@ async function postRevisionConflict(
     )
     const pending = fieldsToReview.map((field) => labels.get(field) ?? field)
     messages.push(
-      `待確認的欄位：${pending.join('、')}。請另開同一篇文章確認最新版，並將修改帶到新版儲存。`
+      `待確認的欄位：${pending.join('、')}。也可以另開同一篇文章查看最新版。`
     )
-  } else {
-    messages.push('也可以另開同一篇文章查看最新版。')
   }
+  messages.push(
+    `若要以這次的修改覆寫，請點側欄的「${checkLatestPostRevisionLabel}」後確認。`
+  )
   return new GraphQLError(messages.join(''), {
     extensions: {
       code: 'POST_REVISION_CONFLICT',
@@ -215,17 +217,22 @@ export async function saveVersionedPostUpdate(
   {
     baseRevision,
     fieldBaseRevisions,
+    forceSave,
     changes: submittedChanges,
   }: {
     baseRevision: number
     fieldBaseRevisions: PostFieldRevisions
+    forceSave?: { revision: number; updatedAt: Date | null } | null
     changes: Record<string, unknown>
   },
   update: (txContext: Context, changes: Record<string, unknown>) => unknown
 ) {
   const session = requirePostEditor(context)
   return context.transaction(async (txContext) => {
-    const current = await lockPostForRevision(txContext, postId)
+    const { updatedAt, ...current } = await lockPostForRevision(
+      txContext,
+      postId
+    )
     if (
       Object.entries(fieldBaseRevisions).some(
         ([field, revision]) =>
@@ -235,7 +242,25 @@ export async function saveVersionedPostUpdate(
       throw new GraphQLError('請重新確認欄位版本後再儲存')
     }
     let changes = submittedChanges
-    if (current.revision !== baseRevision) {
+    if (forceSave) {
+      if (
+        current.revision !== forceSave.revision ||
+        updatedAt?.getTime() !== forceSave.updatedAt?.getTime()
+      ) {
+        throw new GraphQLError(
+          `文章在你確認後又有更新，草稿仍保留。請再點一次「${checkLatestPostRevisionLabel}」確認。`,
+          {
+            extensions: {
+              code: 'POST_REVISION_CONFLICT',
+              currentRevision: current.revision,
+            },
+          }
+        )
+      }
+      if (Object.keys(submittedChanges).length === 0) {
+        throw new GraphQLError('沒有可強制儲存的修改')
+      }
+    } else if (current.revision !== baseRevision) {
       const fieldsToReview = Object.keys(changes).filter(
         (field) => !Object.hasOwn(postRevisionFields, field)
       )
