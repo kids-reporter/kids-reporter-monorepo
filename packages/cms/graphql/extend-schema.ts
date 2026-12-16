@@ -413,8 +413,14 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
   const schema = extendSchema(
     extendQueriesAndMutations(baseSchema),
     parse(`
+      input PostForceSaveInput {
+        revision: Int!
+        updatedAt: DateTime
+      }
+
       extend input PostUpdateInput {
         baseRevision: Int
+        forceSave: PostForceSaveInput
         ${Object.values(postRevisionInputs)
           .map((input) => `${input}: Int`)
           .join('\n')}
@@ -428,7 +434,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
   }
 
   updatePost.resolve = (source, args, context: Context, info) => {
-    const { baseRevision, ...data } = args.data
+    const { baseRevision, forceSave, ...data } = args.data
     const fieldBaseRevisions: PostFieldRevisions = {}
     for (const [field, input] of Object.entries(postRevisionInputs)) {
       const revision = data[input]
@@ -443,9 +449,17 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
       }
       fieldBaseRevisions[field as PostRevisionField] = revision
     }
+    if (
+      forceSave != null &&
+      (typeof baseRevision !== 'number' ||
+        forceSave.revision <= baseRevision ||
+        !Object.hasOwn(forceSave, 'updatedAt'))
+    ) {
+      throw new GraphQLError('請先確認要覆寫的文章版本')
+    }
     if (baseRevision === undefined) {
       // Regular API calls use the original resolver without recording a revision.
-      return resolveUpdate(source, args, context, info)
+      return resolveUpdate(source, { ...args, data }, context, info)
     }
 
     const postId = Number(args.where.id)
@@ -461,7 +475,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
     return saveVersionedPostUpdate(
       context,
       postId,
-      { baseRevision, fieldBaseRevisions, changes: data },
+      { baseRevision, fieldBaseRevisions, forceSave, changes: data },
       (txContext, changes) =>
         resolveUpdate(source, { ...args, data: changes }, txContext, info)
     )
