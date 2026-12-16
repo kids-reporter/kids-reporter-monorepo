@@ -3,12 +3,10 @@ import { GraphQLError } from 'graphql'
 
 import { canUpdatePost } from '../lists/post'
 import type { Context } from '../types'
-import { sameDraftValue } from './draft-revision'
 import { mergePostChanges } from './merge-post-changes'
 import {
   checkLatestPostRevisionLabel,
   compareSavedFieldLabel,
-  type PostFieldRevisions,
   type PostRevisionField,
   postRevisionFields,
   postRevisionSelect,
@@ -64,33 +62,6 @@ async function recordPostRevision(
   })
 
   return nextRevision
-}
-
-// Read the current revision from the locked post and older revisions from history.
-async function readRevisionSnapshot(
-  txContext: Context,
-  postId: number,
-  baseRevision: number,
-  post: VersionedSnapshot
-): Promise<Partial<Snapshot>> {
-  const { revision, ...current } = post
-  const baseline =
-    baseRevision === revision
-      ? current
-      : (
-          await txContext.prisma.postRevision.findUnique({
-            where: { postId_revision: { postId, revision: baseRevision } },
-            select: { snapshot: true },
-          })
-        )?.snapshot
-
-  if (!baseline) {
-    throw new GraphQLError(
-      '找不到開稿版本。草稿仍保留，請另開同一篇文章確認最新版。'
-    )
-  }
-
-  return baseline as Partial<Snapshot>
 }
 
 // Build a conflict error that tells editors how to proceed with their draft.
@@ -149,41 +120,23 @@ async function postRevisionConflict(
   })
 }
 
-// An editor who opened revision 12 can review content from revision 13, apply a
-// merge, and save again without reloading the form. With fieldBaseRevisions,
-// the save compares content against revision 13 while keeping revision 12 for
-// unreviewed fields. If content changed again after revision 13, require another review.
 async function mergePostRevision(
   txContext: Context,
   postId: number,
   baseRevision: number,
   post: VersionedSnapshot,
-  submittedChanges: Record<string, unknown>,
-  fieldBaseRevisions: PostFieldRevisions
+  submittedChanges: Record<string, unknown>
 ) {
-  const baseline = await readRevisionSnapshot(
-    txContext,
-    postId,
-    baseRevision,
-    post
-  )
-  const reviewedConflicts: string[] = []
-  for (const [key, revision] of Object.entries(fieldBaseRevisions)) {
-    const field = key as PostRevisionField
-    const reviewed = await readRevisionSnapshot(
-      txContext,
-      postId,
-      revision,
-      post
+  const saved = await txContext.prisma.postRevision.findUnique({
+    where: { postId_revision: { postId, revision: baseRevision } },
+    select: { snapshot: true },
+  })
+  if (!saved?.snapshot) {
+    throw new GraphQLError(
+      '找不到開稿版本。草稿仍保留，請另開同一篇文章確認最新版。'
     )
-    if (reviewed[field] === undefined) {
-      throw new GraphQLError('版本缺少欄位快照，請重新開啟文章')
-    }
-    Object.assign(baseline, { [field]: reviewed[field] })
-    if (!sameDraftValue(reviewed[field], post[field])) {
-      reviewedConflicts.push(field)
-    }
   }
+  const baseline = saved.snapshot as Partial<Snapshot>
 
   if (
     Object.keys(submittedChanges).some(
@@ -199,12 +152,7 @@ async function mergePostRevision(
   )
   return {
     changes,
-    conflicts: [
-      ...new Set([
-        ...reviewedConflicts,
-        ...conflicts.map(({ field }) => field),
-      ]),
-    ],
+    conflicts: conflicts.map(({ field }) => field),
   }
 }
 
@@ -216,12 +164,10 @@ export async function saveVersionedPostUpdate(
   postId: number,
   {
     baseRevision,
-    fieldBaseRevisions,
     forceSave,
     changes: submittedChanges,
   }: {
     baseRevision: number
-    fieldBaseRevisions: PostFieldRevisions
     forceSave?: { revision: number; updatedAt: Date | null } | null
     changes: Record<string, unknown>
   },
@@ -233,14 +179,6 @@ export async function saveVersionedPostUpdate(
       txContext,
       postId
     )
-    if (
-      Object.entries(fieldBaseRevisions).some(
-        ([field, revision]) =>
-          revision > current.revision || !Object.hasOwn(submittedChanges, field)
-      )
-    ) {
-      throw new GraphQLError('請重新確認欄位版本後再儲存')
-    }
     let changes = submittedChanges
     if (forceSave) {
       if (
@@ -275,8 +213,7 @@ export async function saveVersionedPostUpdate(
             postId,
             baseRevision,
             current,
-            draftChanges,
-            fieldBaseRevisions
+            draftChanges
           )
         : { changes: {}, conflicts: [] }
       if (merged.conflicts.length > 0 || fieldsToReview.length > 0) {

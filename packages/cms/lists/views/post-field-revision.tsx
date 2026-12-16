@@ -16,9 +16,10 @@ import { type ReactNode, useId, useMemo, useState } from 'react'
 
 import { sameDraftValue } from '../../graphql/draft-revision'
 import {
+  checkLatestPostRevisionLabel,
   compareSavedFieldLabel,
   type PostRevisionField,
-  postRevisionInputs,
+  postRevisionFields,
 } from '../../graphql/post-revision-fields'
 import { DraftComparison } from './post-draft-revision'
 
@@ -26,7 +27,7 @@ type Draft = {
   form: EditorState
   openingValue: JSONValue
   baseRevision: number | null
-  reviewed?: { value: JSONValue; revision: number }
+  reviewedValue?: JSONValue
 }
 const nativeController: (
   config: FieldControllerConfig<{ disabledButtons: string[] }>
@@ -63,7 +64,7 @@ function RichTextField({
 }
 
 export function controller(config: Parameters<typeof nativeController>[0]) {
-  if (!Object.hasOwn(postRevisionInputs, config.path)) {
+  if (!Object.hasOwn(postRevisionFields, config.path)) {
     throw new Error(`Unsupported Post revision field: ${config.path}`)
   }
   const fieldKey = config.path as PostRevisionField
@@ -80,8 +81,8 @@ export function controller(config: Parameters<typeof nativeController>[0]) {
   const read = (form: EditorState): JSONValue =>
     native.serialize(form)[fieldKey] ?? null
   const usesSavedValue = (draft: Draft) =>
-    draft.reviewed !== undefined &&
-    sameDraftValue(read(draft.form), draft.reviewed.value)
+    draft.reviewedValue !== undefined &&
+    sameDraftValue(read(draft.form), draft.reviewedValue)
 
   return {
     ...native,
@@ -99,7 +100,7 @@ export function controller(config: Parameters<typeof nativeController>[0]) {
       const form = native.deserialize(data)
       return {
         form,
-        openingValue: (data[fieldKey] as JSONValue | undefined) ?? null,
+        openingValue: read(form),
         baseRevision:
           typeof data.baseRevision === 'number' ? data.baseRevision : null,
       }
@@ -107,19 +108,14 @@ export function controller(config: Parameters<typeof nativeController>[0]) {
     validate: (draft: Draft) => native.validate?.(draft.form) ?? true,
     serialize(draft: Draft) {
       const edited = read(draft.form)
-      const baseline = draft.reviewed
-        ? draft.reviewed.value
-        : draft.openingValue
-      if (sameDraftValue(edited, baseline)) {
-        // Match the opening form value so Keystone omits this discarded edit.
-        return { [fieldKey]: draft.openingValue }
-      }
-      return draft.reviewed
-        ? {
-            [fieldKey]: edited,
-            [postRevisionInputs[fieldKey]]: draft.reviewed.revision,
-          }
-        : { [fieldKey]: edited }
+      const baseline =
+        draft.reviewedValue === undefined
+          ? draft.openingValue
+          : draft.reviewedValue
+      // Keystone skips this field when both the opening form and the draft
+      // serialize to {}. A merge can still submit the opening value if it
+      // differs from the reviewed value.
+      return sameDraftValue(edited, baseline) ? {} : { [fieldKey]: edited }
     },
   }
 }
@@ -166,17 +162,14 @@ export function Field({
       [field.path]: latest.value,
     })
     const apply = (form: EditorState) => {
-      // Applying new content starts a new history at the reviewed revision.
+      // Applying changed content starts a new undo history.
       const nextForm = sameDraftValue(field.read(value.form), field.read(form))
         ? value.form
         : EditorState.createWithContent(form.getCurrentContent())
       onChange({
         ...value,
         form: nextForm,
-        reviewed: {
-          value: field.read(savedForm),
-          revision: latest.revision,
-        },
+        reviewedValue: field.read(savedForm),
       })
       setShowComparison(false)
     }
@@ -270,11 +263,11 @@ export function Field({
       {showComparison && !loading && !error && saved && !latest && (
         <p>開稿版本已是最新版。</p>
       )}
-      {value.reviewed && (
+      {value.reviewedValue !== undefined && (
         <Notice tone="active">
           {field.usesSavedValue(value)
             ? `已採用已儲存的${field.label}，${field.label}無需再儲存。`
-            : `已套用${field.label}合併結果，按 Save 儲存文章。`}
+            : `已套用${field.label}合併結果。請點側欄的「${checkLatestPostRevisionLabel}」，確認覆寫後再按 Save。`}
         </Notice>
       )}
       {comparison}

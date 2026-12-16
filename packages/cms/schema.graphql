@@ -356,8 +356,6 @@ input PostUpdateInput {
   updatedBy: UserRelateToOneForUpdateInput
   baseRevision: Int
   forceSave: PostForceSaveInput
-  briefBaseRevision: Int
-  contentBaseRevision: Int
 }
 
 input ProjectRelateToOneForUpdateInput {

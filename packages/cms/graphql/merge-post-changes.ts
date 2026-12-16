@@ -14,7 +14,8 @@ type FieldConflict = {
 // Compare the values when editing began (base), the latest saved values (current),
 // and only the submitted fields. A submitted null clears the field.
 // If the base and current values are both 10 a.m., a draft of 9 a.m. can be saved.
-// If the current value has also changed, to 11 a.m., the edits conflict.
+// If the current value is now 11 a.m., submitting 10 a.m. can be an intentional
+// restore. Report a conflict so the editor can confirm the overwrite.
 export function mergePostChanges(
   base: EditableFields,
   current: EditableFields,
@@ -27,7 +28,7 @@ export function mergePostChanges(
     const original = base[field]
     const latest = current[field]
 
-    if (sameDraftValue(draft, original) || sameDraftValue(draft, latest)) {
+    if (sameDraftValue(draft, latest)) {
       continue
     }
 
