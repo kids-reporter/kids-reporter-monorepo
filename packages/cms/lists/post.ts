@@ -148,7 +148,8 @@ const listConfigurations: ListConfig<any> = list({
         views: './lists/views/post-revision',
         createView: { fieldMode: 'hidden' },
         itemView: {
-          fieldMode: 'read',
+          fieldMode: ({ session }) =>
+            session && canUpdatePost({ session }) ? 'edit' : 'read',
           fieldPosition: 'sidebar',
         },
         listView: { fieldMode: 'hidden' },

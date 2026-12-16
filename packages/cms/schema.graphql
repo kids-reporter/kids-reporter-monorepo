@@ -355,8 +355,7 @@ input PostUpdateInput {
   createdBy: UserRelateToOneForUpdateInput
   updatedBy: UserRelateToOneForUpdateInput
   baseRevision: Int
-  briefBaseRevision: Int
-  contentBaseRevision: Int
+  forceSave: PostForceSaveInput
 }
 
 input ProjectRelateToOneForUpdateInput {
@@ -2720,4 +2719,9 @@ type KeystoneAdminUISort {
 enum KeystoneAdminUISortDirection {
   ASC
   DESC
+}
+
+input PostForceSaveInput {
+  revision: Int!
+  updatedAt: DateTime
 }

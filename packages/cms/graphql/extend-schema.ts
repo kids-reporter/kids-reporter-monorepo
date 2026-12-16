@@ -9,11 +9,6 @@ import { extendSchema, GraphQLError, type GraphQLSchema, parse } from 'graphql'
 import { RoleEnum } from '../constants/role-enum'
 import envVar from '../environment-variables'
 import type { Context } from '../types/index'
-import {
-  type PostFieldRevisions,
-  type PostRevisionField,
-  postRevisionInputs,
-} from './post-revision-fields'
 import { saveVersionedPostUpdate } from './save-post-revision'
 
 const systemPrompt = `你是一位具有幽默感的閱讀陪伴精靈和出題助理，請回傳 JSON，格式固定如下：
@@ -413,11 +408,14 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
   const schema = extendSchema(
     extendQueriesAndMutations(baseSchema),
     parse(`
+      input PostForceSaveInput {
+        revision: Int!
+        updatedAt: DateTime
+      }
+
       extend input PostUpdateInput {
         baseRevision: Int
-        ${Object.values(postRevisionInputs)
-          .map((input) => `${input}: Int`)
-          .join('\n')}
+        forceSave: PostForceSaveInput
       }
     `)
   )
@@ -428,24 +426,18 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
   }
 
   updatePost.resolve = (source, args, context: Context, info) => {
-    const { baseRevision, ...data } = args.data
-    const fieldBaseRevisions: PostFieldRevisions = {}
-    for (const [field, input] of Object.entries(postRevisionInputs)) {
-      const revision = data[input]
-      if (revision === undefined) continue
-      delete data[input]
-      if (
-        typeof baseRevision !== 'number' ||
-        typeof revision !== 'number' ||
-        revision <= baseRevision
-      ) {
-        throw new GraphQLError('請重新確認欄位版本後再儲存')
-      }
-      fieldBaseRevisions[field as PostRevisionField] = revision
+    const { baseRevision, forceSave, ...data } = args.data
+    if (
+      forceSave != null &&
+      (typeof baseRevision !== 'number' ||
+        forceSave.revision <= baseRevision ||
+        !Object.hasOwn(forceSave, 'updatedAt'))
+    ) {
+      throw new GraphQLError('請先確認要覆寫的文章版本')
     }
     if (baseRevision === undefined) {
       // Regular API calls use the original resolver without recording a revision.
-      return resolveUpdate(source, args, context, info)
+      return resolveUpdate(source, { ...args, data }, context, info)
     }
 
     const postId = Number(args.where.id)
@@ -461,7 +453,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
     return saveVersionedPostUpdate(
       context,
       postId,
-      { baseRevision, fieldBaseRevisions, changes: data },
+      { baseRevision, forceSave, changes: data },
       (txContext, changes) =>
         resolveUpdate(source, { ...args, data: changes }, txContext, info)
     )
