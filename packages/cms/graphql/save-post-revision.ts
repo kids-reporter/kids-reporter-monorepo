@@ -3,7 +3,6 @@ import { GraphQLError } from 'graphql'
 
 import { canUpdatePost } from '../lists/post'
 import type { Context } from '../types'
-import { mergePostChanges } from './merge-post-changes'
 import {
   checkLatestPostRevisionLabel,
   compareSavedFieldLabel,
@@ -36,7 +35,7 @@ async function lockPostForRevision(txContext: Context, postId: number) {
 }
 
 // After the update, advance the revision and store its snapshot in the same transaction.
-// On the first versioned save, also keep the old snapshot for editors who opened revision 1.
+// On the first versioned save, also keep the original contents as revision 1.
 async function recordPostRevision(
   txContext: Context,
   postId: number,
@@ -64,27 +63,14 @@ async function recordPostRevision(
   return nextRevision
 }
 
-// Build a conflict error that tells editors how to proceed with their draft.
-// fields contains confirmed conflicts for brief and content. fieldsToReview lists
-// submitted fields that require manual comparison, such as title.
+// List the submitted fields for review. A revision mismatch alone cannot tell
+// which of those fields changed in the saved version.
 async function postRevisionConflict(
   txContext: Context,
   revision: number,
-  fields: string[],
   fieldsToReview: string[]
 ) {
   const messages = ['文章已有新版，草稿仍保留。']
-  const conflictLabels = fields.map(
-    (field) => postRevisionFields[field as PostRevisionField]?.label ?? field
-  )
-  if (conflictLabels.length > 0) {
-    const buttons = conflictLabels
-      .map((label) => `「${compareSavedFieldLabel(label)}」`)
-      .join('、')
-    messages.push(
-      `${conflictLabels.join('、')}有衝突。請點選${buttons}，整理後再儲存。`
-    )
-  }
   if (fieldsToReview.length > 0) {
     const metadata = (await txContext.graphql
       .run({
@@ -102,63 +88,40 @@ async function postRevisionConflict(
         label,
       ])
     )
-    const pending = fieldsToReview.map((field) => labels.get(field) ?? field)
+    const pending = fieldsToReview.map(
+      (field) =>
+        postRevisionFields[field as PostRevisionField]?.label ??
+        labels.get(field) ??
+        field
+    )
+    messages.push(`待確認的欄位：${pending.join('、')}。`)
+  }
+  const compareButtons = fieldsToReview
+    .filter((field) => Object.hasOwn(postRevisionFields, field))
+    .map(
+      (field) =>
+        `「${compareSavedFieldLabel(postRevisionFields[field as PostRevisionField].label)}」`
+    )
+  if (compareButtons.length > 0) {
     messages.push(
-      `待確認的欄位：${pending.join('、')}。也可以另開同一篇文章查看最新版。`
+      `可點選${compareButtons.join('、')}，比對草稿與目前已儲存的內容。`
     )
   }
   messages.push(
-    `若要以這次的修改覆寫，請點側欄的「${checkLatestPostRevisionLabel}」後確認。`
+    `也可以另開同一篇文章查看最新版。整理好修改後，請點側欄的「${checkLatestPostRevisionLabel}」，確認覆寫後再按 Save。`
   )
   return new GraphQLError(messages.join(''), {
     extensions: {
       code: 'POST_REVISION_CONFLICT',
       currentRevision: revision,
-      fields,
       fieldsToReview,
     },
   })
 }
 
-async function mergePostRevision(
-  txContext: Context,
-  postId: number,
-  baseRevision: number,
-  post: VersionedSnapshot,
-  submittedChanges: Record<string, unknown>
-) {
-  const saved = await txContext.prisma.postRevision.findUnique({
-    where: { postId_revision: { postId, revision: baseRevision } },
-    select: { snapshot: true },
-  })
-  if (!saved?.snapshot) {
-    throw new GraphQLError(
-      '找不到開稿版本。草稿仍保留，請另開同一篇文章確認最新版。'
-    )
-  }
-  const baseline = saved.snapshot as Partial<Snapshot>
-
-  if (
-    Object.keys(submittedChanges).some(
-      (field) => !Object.hasOwn(baseline, field)
-    )
-  ) {
-    throw new GraphQLError('開稿版本缺少欄位快照，請重新開啟文章')
-  }
-  const { changes, conflicts } = mergePostChanges(
-    baseline,
-    post,
-    JSON.parse(JSON.stringify(submittedChanges))
-  )
-  return {
-    changes,
-    conflicts: conflicts.map(({ field }) => field),
-  }
-}
-
 // Lock, check, update, and record a snapshot in one transaction.
-// If the post advanced from revision 12 to 13, compare submitted brief and content
-// edits against revision 12. Other submitted fields require manual review.
+// Reject a stale normal save even if a field has reverted to its opening value.
+// An applied merge may still include edits from an intermediate revision.
 export async function saveVersionedPostUpdate(
   context: Context,
   postId: number,
@@ -179,7 +142,6 @@ export async function saveVersionedPostUpdate(
       txContext,
       postId
     )
-    let changes = submittedChanges
     if (forceSave) {
       if (
         current.revision !== forceSave.revision ||
@@ -199,38 +161,14 @@ export async function saveVersionedPostUpdate(
         throw new GraphQLError('沒有可強制儲存的修改')
       }
     } else if (current.revision !== baseRevision) {
-      const fieldsToReview = Object.keys(changes).filter(
-        (field) => !Object.hasOwn(postRevisionFields, field)
+      throw await postRevisionConflict(
+        txContext,
+        current.revision,
+        Object.keys(submittedChanges)
       )
-      const draftChanges = Object.fromEntries(
-        Object.entries(changes).filter(([field]) =>
-          Object.hasOwn(postRevisionFields, field)
-        )
-      )
-      const merged = Object.keys(draftChanges).length
-        ? await mergePostRevision(
-            txContext,
-            postId,
-            baseRevision,
-            current,
-            draftChanges
-          )
-        : { changes: {}, conflicts: [] }
-      if (merged.conflicts.length > 0 || fieldsToReview.length > 0) {
-        throw await postRevisionConflict(
-          txContext,
-          current.revision,
-          merged.conflicts,
-          fieldsToReview
-        )
-      }
-      changes = merged.changes
-      if (Object.keys(changes).length === 0) {
-        return txContext.db.Post.findOne({ where: { id: String(postId) } })
-      }
     }
 
-    const updated = await update(txContext, changes)
+    const updated = await update(txContext, submittedChanges)
     if (!updated || typeof updated !== 'object') {
       throw new GraphQLError('無法儲存文章')
     }
