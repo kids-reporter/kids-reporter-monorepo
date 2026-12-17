@@ -2,6 +2,8 @@ import { prisma } from '@kids-reporter/db'
 import { emitStructured } from '@kids-reporter/logger'
 import express from 'express'
 
+import { printError } from '../print-error.js'
+
 export function createHealthRouter() {
   const router = express.Router()
 
@@ -13,8 +15,7 @@ export function createHealthRouter() {
       const timestamp = new Date().toISOString()
       emitStructured({
         severity: 'ERROR',
-        message: 'Health check failed',
-        error: e instanceof Error ? e.stack : String(e),
+        message: printError(e),
       })
       res.status(503).json({
         error: {
