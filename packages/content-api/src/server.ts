@@ -4,6 +4,7 @@ import http from 'http'
 
 import { createApp } from './app.js'
 import envVar from './environment-variables.js'
+import { printError } from './print-error.js'
 import { shutdownHttpServer } from './shutdown.js'
 
 const parsePort = (raw: string | undefined): number => {
@@ -12,6 +13,21 @@ const parsePort = (raw: string | undefined): number => {
 }
 
 const port = parsePort(process.env.PORT)
+
+function exitOnProcessError(reason: unknown) {
+  emitStructured({
+    severity: 'ERROR',
+    message: printError(reason),
+  })
+  process.exit(1)
+}
+
+process.on('unhandledRejection', (reason) => {
+  exitOnProcessError(reason)
+})
+process.on('uncaughtException', (err) => {
+  exitOnProcessError(err)
+})
 
 async function start() {
   let server: http.Server | undefined
@@ -28,12 +44,9 @@ async function start() {
     server.headersTimeout = 35_000
     server.keepAliveTimeout = 5_000
     server.on('error', (err) => {
-      const message =
-        err instanceof Error ? (err.stack ?? err.message) : String(err)
       emitStructured({
         severity: 'ALERT',
-        message: `HTTP server error: ${message}`,
-        error: err instanceof Error ? err.stack : String(err),
+        message: printError(err),
       })
       process.exit(1)
     })
@@ -47,12 +60,9 @@ async function start() {
       })
     })
   } catch (err) {
-    const message =
-      err instanceof Error ? (err.stack ?? err.message) : String(err)
     emitStructured({
       severity: 'ALERT',
-      message,
-      error: err instanceof Error ? err.stack : String(err),
+      message: printError(err),
     })
     process.exit(1)
   }

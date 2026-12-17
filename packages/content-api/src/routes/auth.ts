@@ -10,6 +10,7 @@ import express from 'express'
 
 import consts from '../constants.js'
 import envVar from '../environment-variables.js'
+import { printError } from '../print-error.js'
 
 const statusCodes = consts.statusCodes
 
@@ -179,14 +180,9 @@ export function createAuthRouter({
             update: {},
           })
         } catch (dbErr) {
-          const message =
-            dbErr instanceof Error
-              ? (dbErr.stack ?? dbErr.message)
-              : String(dbErr)
           emitStructured({
             severity: 'ERROR',
-            message: 'Failed to upsert member for access token.',
-            error: message,
+            message: printError(dbErr),
             ...res?.locals?.globalLogFields,
           })
           sendJsonError(
@@ -249,7 +245,7 @@ export function createAuthRouter({
 
         emitStructured({
           severity: 'ERROR',
-          message: 'Error to issue access token.',
+          message: printError(err),
           context: {
             errorMessage: err.message,
             upstreamTokenEndpoint,
