@@ -4,6 +4,7 @@ import http from 'http'
 
 import { createApp } from './app.js'
 import envVar from './environment-variables.js'
+import { exitAfterStructuredLog } from './exit-after-log.js'
 import { printError } from './print-error.js'
 import { shutdownHttpServer } from './shutdown.js'
 
@@ -15,11 +16,10 @@ const parsePort = (raw: string | undefined): number => {
 const port = parsePort(process.env.PORT)
 
 function exitOnProcessError(reason: unknown) {
-  emitStructured({
+  exitAfterStructuredLog({
     severity: 'ERROR',
     message: printError(reason),
   })
-  process.exit(1)
 }
 
 process.on('unhandledRejection', (reason) => {
@@ -44,11 +44,10 @@ async function start() {
     server.headersTimeout = 35_000
     server.keepAliveTimeout = 5_000
     server.on('error', (err) => {
-      emitStructured({
+      exitAfterStructuredLog({
         severity: 'ALERT',
         message: printError(err),
       })
-      process.exit(1)
     })
     if (!envVar.goApiJwt.secret) {
       throw new Error('GO_API_JWT_SECRET environment variable is required')
@@ -60,11 +59,10 @@ async function start() {
       })
     })
   } catch (err) {
-    emitStructured({
+    exitAfterStructuredLog({
       severity: 'ALERT',
       message: printError(err),
     })
-    process.exit(1)
   }
 
   let shuttingDown = false
