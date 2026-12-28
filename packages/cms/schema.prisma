@@ -30,6 +30,7 @@ model User {
 model Post {
   id                                         Int                  @id @default(autoincrement())
   slug                                       String               @unique @default("")
+  revision                                   Int                  @default(1)
   title                                      String               @default("")
   subtitle                                   String               @default("")
   status                                     String?              @default("draft")
@@ -517,4 +518,14 @@ enum CallBaodaozaiIntroButtonStatusType {
   hidden
   custom
   showIntro
+}
+
+model PostRevision {
+  postId    Int
+  revision  Int
+  createdAt DateTime @default(now())
+  actorId   Int?
+  snapshot  Json
+
+  @@id([postId, revision])
 }

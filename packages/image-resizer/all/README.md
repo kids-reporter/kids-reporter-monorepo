@@ -15,13 +15,13 @@ Build image
 From the repo root:
 
 ```bash
-docker build -f packages/image-resizer/all/Dockerfile --platform linux/amd64 --tag gcr.io/kids-reporter/image-resizer-all:v1.0 .
+docker build -f packages/image-resizer/all/Dockerfile --platform linux/amd64 --tag asia-east1-docker.pkg.dev/kids-reporter/cloud-run-source-deploy/image-resizer-all:v1.0 .
 ```
 
 Push image
 
 ```bash
-docker push gcr.io/kids-reporter/image-resizer-all:v1.0
+docker push asia-east1-docker.pkg.dev/kids-reporter/cloud-run-source-deploy/image-resizer-all:v1.0
 ```
 
 ## Environment Variables
@@ -29,4 +29,4 @@ docker push gcr.io/kids-reporter/image-resizer-all:v1.0
 LIMIT: The maximum number of images to be resized. `0` will not run, `-1` will run all images. Default to `-1`.
 BUCKET: The name of the source bucket. Default to `dev-kids-storage.twreporter.org`.
 FOLDER: The folder name of the source images. Default to `images`.
-SERVICE_ENDPOINT: The endpoint URL of the image resizer service. Default to `https://dev-image-resizer-7q3q3q3q3q-uc.a.run.app`.
+SERVICE_ENDPOINT: The endpoint URL of the image resizer service. Default to `https://dev-image-resizer-ehh4zj53ca-de.a.run.app`.

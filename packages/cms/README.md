@@ -35,6 +35,11 @@ container 不再自行啟動 gcsfuse。
 
 ### Start postgres instance
 
+CMS 的本機開發與部署皆使用 PostgreSQL。請設定 `DATABASE_PROVIDER=postgresql`，
+並讓 `DATABASE_URL` 指向 PostgreSQL。CMS 的 Prisma migrations 使用 PostgreSQL，
+文章版本功能也依賴 `PostRevision.snapshot` 的 `Json` 欄位和 `SELECT ... FOR UPDATE` 列鎖。
+目前的 Prisma 5.22 在選用 SQLite 時會因 `Json` 欄位而無法產生 Prisma Client。
+
 在起 CMS 服務前，需要在 local 端先起 postgres database。
 而我們可以透過 [Docker](https://docs.docker.com/) 快速起 postgres database。
 在電腦上安裝 Docker 的方式，可以參考 [Docker 安裝文件](https://docs.docker.com/engine/install/)。

@@ -41,8 +41,8 @@ Set up `configs.js` with envs, accepted envs:
 - `SLACK_ERROR_HOOK`: the Slack webhook URL for error notification
 - `RSS_FILE_NAME`: the name of the RSS file
 - `RSS_FETCH_DAYS`: the number of days to fetch posts data
-- `PROJECT_ID`: (optional) the GCP project ID
-- `KEY_FILENAME`: (optional) the path to the GCP service account key file
+- `PROJECT_ID`: (optional) the GCP project ID. Deployed jobs do not set a key file.
+- `KEY_FILENAME`: Not set for deployment. RSS uploads use the Cloud Run job's runtime service account.
 
 #### RSS Feed Usage
 

@@ -2,6 +2,8 @@ import type { Server } from 'node:http'
 
 import { emitStructured } from '@kids-reporter/logger'
 
+import { printError } from './print-error.js'
+
 export const SHUTDOWN_TIMEOUT_MS = 8_000
 const IDLE_REAP_MS = 50
 
@@ -49,14 +51,7 @@ export function shutdownHttpServer({
       .catch((disconnectErr: unknown) => {
         emitStructured({
           severity: 'ERROR',
-          message:
-            disconnectErr instanceof Error
-              ? disconnectErr.message
-              : String(disconnectErr),
-          error:
-            disconnectErr instanceof Error
-              ? disconnectErr.stack
-              : String(disconnectErr),
+          message: printError(disconnectErr),
         })
       })
       .finally(() => {

@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CMS 文章比較的 LCS 與 Diff</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font:
+          16px/1.75 system-ui,
+          sans-serif;
+        color: #203047;
+        background: #f5f7fa;
+        margin: 0;
+      }
+      main {
+        max-width: 960px;
+        margin: auto;
+        padding: 32px 20px;
+      }
+      h1 {
+        font-size: 2.2rem;
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 1.45rem;
+        margin-top: 0;
+      }
+      section {
+        background: white;
+        border: 1px solid #dce3eb;
+        border-radius: 12px;
+        padding: 24px;
+        margin: 20px 0;
+      }
+      small,
+      .muted {
+        color: #52647a;
+      }
+      code,
+      pre,
+      textarea {
+        font-family: ui-monospace, monospace;
+      }
+      pre {
+        background: #172435;
+        color: #e6edf5;
+        padding: 18px;
+        border-radius: 8px;
+        overflow: auto;
+        line-height: 1.55;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 125px;
+        padding: 10px;
+        border: 1px solid #aab8c8;
+        border-radius: 6px;
+        font-size: 14px;
+      }
+      button {
+        background: #2459a6;
+        color: white;
+        border: 0;
+        border-radius: 6px;
+        padding: 9px 15px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      table {
+        border-collapse: separate;
+        border-spacing: 4px;
+        margin: auto;
+      }
+      td,
+      th {
+        min-width: 42px;
+        height: 42px;
+        text-align: center;
+        padding: 5px;
+        white-space: nowrap;
+      }
+      td {
+        background: #edf1f6;
+        border-radius: 5px;
+      }
+      td.match {
+        background: #d9efe5;
+      }
+      td.visited {
+        outline: 2px solid #7b91b1;
+      }
+      td.current {
+        background: #2459a6;
+        color: white;
+        outline: 2px solid #2459a6;
+      }
+      td.dep {
+        outline: 2px dashed #c18324;
+      }
+      .scroll {
+        overflow: auto;
+      }
+      .diff {
+        font:
+          14px/1.7 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        border: 1px solid #dce3eb;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .diff div {
+        padding: 4px 12px;
+        overflow-wrap: anywhere;
+      }
+      .insert {
+        background: #dcfce7;
+        color: #166534;
+      }
+      .delete {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+      .keep {
+        background: #f5f7fa;
+      }
+      .formula {
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: #2459a6;
+      }
+      .note {
+        border-left: 3px solid #2459a6;
+        padding-left: 14px;
+      }
+      .stat {
+        font-weight: 600;
+      }
+      @media (max-width: 600px) {
+        .cols {
+          grid-template-columns: 1fr;
+        }
+        section {
+          padding: 16px;
+        }
+        h1 {
+          font-size: 1.8rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CMS 文章比較的 LCS 與 Diff</h1>
+      <p>
+        用最長共同子序列（LCS）配對兩版內容。先填動態規劃表，再從表格右下角回溯，找出保留、新增與刪除的項目。
+      </p>
+      <section>
+        <h2>01　從插入一項開始</h2>
+        <p>
+          比較會保留左右兩邊能依原順序配對的最多項目。這組項目就是最長共同子序列。項目中間可以隔著其他內容。
+        </p>
+        <div class="cols">
+          <pre>已儲存版本 = [A, B, C]</pre>
+          <pre>草稿 = [A, X, B, C]</pre>
+        </div>
+        <p>
+          LCS 是 <code>[A, B, C]</code>。草稿多出的
+          <code>X</code> 會標為新增，後面的 <code>B</code> 和
+          <code>C</code> 仍能和原版對齊。
+        </p>
+        <div class="diff">
+          <div class="keep">A</div>
+          <div class="insert">+ X</div>
+          <div class="keep">B</div>
+          <div class="keep">C</div>
+        </div>
+      </section>
+      <section>
+        <h2>02　建立 DP 矩陣</h2>
+        <p>
+          <code>dp[i][j]</code> 表示已儲存版本的前 <code>i</code> 項與草稿的前
+          <code>j</code> 項，最多能配上幾項。第 0 列和第 0
+          欄代表空前綴，數值都是 0。
+        </p>
+        <pre>
+if old[i-1] === new[j-1]:
+    dp[i][j] = dp[i-1][j-1] + 1
+else:
+    dp[i][j] = max(dp[i-1][j], dp[i][j-1])</pre
+        >
+        <p>
+          末端相同時，沿用左上格並加上這一組配對。末端不同時，分別看拿掉左側或右側末端後還能配幾項，再取較大值。
+        </p>
+        <p>
+          例如 <code>AB</code> 對 <code>AX</code> 時，末端的 <code>B</code> 和
+          <code>X</code> 不同。上方的 <code>A</code> 對 <code>AX</code> 和左方的
+          <code>AB</code> 對 <code>A</code> 都是 1，因此這格也是
+          1。因為依賴上方、左方或左上方，表格從左上往右下填。右下角是兩個完整序列的
+          LCS 長度。
+        </p>
+      </section>
+      <section>
+        <h2>03　Backtracking：將路徑轉成操作</h2>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>條件</th>
+                <th>方向</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>末端相同</td>
+                <td>↖ i--, j--</td>
+                <td class="keep">keep old[i-1]</td>
+              </tr>
+              <tr>
+                <td>選擇上方</td>
+                <td>↑ i--</td>
+                <td class="delete">delete old[i-1]</td>
+              </tr>
+              <tr>
+                <td>選擇左方</td>
+                <td>← j--</td>
+                <td class="insert">insert new[j-1]</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          從右下角出發，沿著保留最多配對的方向往回走。末端不同且上方與左方同分時，CMS
+          優先往左，先記錄草稿中的新增。若 <code>i = 0</code>，只能新增。若
+          <code>j = 0</code>，只能刪除。
+        </p>
+        <p class="note">
+          以 <code>ABC</code> 對 <code>AXBC</code> 為例，先配到
+          <code>C</code> 和 <code>B</code>，接著記錄新增
+          <code>X</code>，最後配到
+          <code>A</code>。將這串操作反轉後，才會依閱讀順序顯示。
+        </p>
+        <p>
+          重複項目可能有多種同樣好的配對。例如 <code>AA</code> 變成
+          <code>A</code> 時，從右下角會先配到最後一個
+          <code>A</code>，所以畫面標記刪除第一個 <code>A</code>。
+        </p>
+      </section>
+      <section>
+        <h2>04　互動式演算法模擬</h2>
+        <p>
+          每行是一個元素。可修改兩個序列，再逐格計算或逐步回溯。為方便閱讀，每個版本最多
+          20 行；空白輸入代表空序列。
+        </p>
+        <div class="cols">
+          <label
+            >已儲存版本<textarea id="old">
+A
+B
+C</textarea
+            ></label
+          ><label
+            >草稿<textarea id="new">
+A
+X
+B
+C</textarea
+            >
+          </label>
+        </div>
+        <div class="controls">
+          <button id="reset">重新計算</button><button id="prev">上一步</button
+          ><button id="next">下一步</button><button id="fill">完成 DP</button
+          ><button id="finish">完成回溯</button>
+        </div>
+        <p id="status" aria-live="polite"></p>
+        <div class="scroll" id="matrix"></div>
+        <p class="muted">
+          綠底：相同元素；藍底：目前位置；虛線框：本次 DP
+          依賴；外框：已走過的回溯位置。
+        </p>
+        <div class="cols">
+          <div>
+            <h3>回溯取得順序</h3>
+            <div id="reverse" class="diff"></div>
+          </div>
+          <div>
+            <h3>正向 Diff（目前已取得）</h3>
+            <div id="output" class="diff"></div>
+          </div>
+        </div>
+        <p id="stats" class="stat"></p>
+      </section>
+      <section>
+        <h2>05　對照 CMS 的實作</h2>
+        <p>
+          實作在
+          <code>packages/cms/lists/views/post-draft-revision.tsx</code
+          >。兩種比對共用同一套 LCS，並各自傳入判斷是否相同的函式。
+        </p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">用途</th>
+                <th scope="col">比對單位</th>
+                <th scope="col">如何判斷相同</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>alignDraftBlocks</code></td>
+                <td>Draft.js block</td>
+                <td>block key 相同，段落改字後仍可對齊。</td>
+              </tr>
+              <tr>
+                <td><code>textDifference</code></td>
+                <td>段落內的字元</td>
+                <td>
+                  切分後的文字相同。優先用 <code>Intl.Segmenter</code> 保留組合
+                  emoji，沒有該 API 時用 <code>Array.from</code>。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li>
+            <code>buildLcsTable</code> 用二維陣列存放表格。示範裡的
+            <code>dp[i][j]</code> 對應程式中的 <code>table[i][j]</code>，
+            儲存左邊前 <code>i</code> 項和右邊前 <code>j</code> 項的 LCS 長度。
+          </li>
+          <li>
+            <code>backtrackAlignment</code> 回傳左右配對。例如
+            <code>[A, A]</code> 代表配對，<code>[A, undefined]</code>
+            代表刪除，<code>[undefined, X]</code> 代表新增。
+          </li>
+          <li>
+            段首切出新段落時，Draft.js 可能把原 block key 留給新段落。<code
+              >alignDraftBlocks</code
+            >
+            會在相鄰段落內容完全相符時修正配對。
+          </li>
+          <li>
+            <code>draftBlockNotice</code>
+            另外產生格式與區塊資料等段落提示。「連結／註解／索引／錨點等資料有變更」表示這些行內資料至少有一項改動。
+            儲存時的版本衝突判斷仍會比較完整的 Draft.js 資料。
+          </li>
+        </ul>
+      </section>
+      <section>
+        <h2>06　互動示範的 JavaScript</h2>
+        <p>
+          這份示範用二維陣列呈現表格，並記錄每一步的座標，方便在上方逐格查看。
+        </p>
+        <pre id="source"></pre>
+      </section>
+      <section>
+        <h2>07　複雜度與退回策略</h2>
+        <p>
+          左右序列長度為 <code>m</code> 和 <code>n</code> 時，填表需要 O(mn)
+          時間與空間，回溯最多走 O(m+n) 步。若 LCS 長度為
+          <code>L</code>，保留這些配對需要刪除 <code>m − L</code> 項並新增
+          <code>n − L</code> 項。
+        </p>
+        <p>
+          CMS 的 <code>align</code> 在 <code>(m + 1) × (n + 1)</code> 超過
+          250,000
+          格時會跳過填表，將左側整批視為刪除、右側整批視為新增。段落和文字比較各自套用這個上限。
+        </p>
+      </section>
+    </main>
+    <script>
+      function buildLcsTable(old, newer) {
+        const dp = Array.from({ length: old.length + 1 }, () =>
+          Array(newer.length + 1).fill(0)
+        )
+        for (let i = 1; i <= old.length; i++) {
+          for (let j = 1; j <= newer.length; j++) {
+            dp[i][j] =
+              old[i - 1] === newer[j - 1]
+                ? dp[i - 1][j - 1] + 1
+                : Math.max(dp[i - 1][j], dp[i][j - 1])
+          }
+        }
+        return dp
+      }
+
+      function backtrackAlignment(old, newer, dp) {
+        const operations = []
+        let i = old.length
+        let j = newer.length
+        while (i > 0 || j > 0) {
+          if (i > 0 && j > 0 && old[i - 1] === newer[j - 1]) {
+            operations.push({ type: 'keep', item: old[i - 1], i, j })
+            i--
+            j--
+          } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+            operations.push({ type: 'insert', item: newer[j - 1], i, j })
+            j--
+          } else {
+            operations.push({ type: 'delete', item: old[i - 1], i, j })
+            i--
+          }
+        }
+        return operations.reverse()
+      }
+      const $ = (id) => document.getElementById(id)
+      let a, b, dp, ops, step, total
+      function reset() {
+        const parse = (v) =>
+          v === '' ? [] : v.replace(/\r\n/g, '\n').split('\n')
+        const left = parse($('old').value)
+        const right = parse($('new').value)
+        if (left.length > 20 || right.length > 20) {
+          alert('每個版本最多 20 行')
+          return
+        }
+        a = left
+        b = right
+        dp = buildLcsTable(a, b)
+        ops = backtrackAlignment(a, b, dp).reverse()
+        total = a.length * b.length
+        step = 0
+        render()
+      }
+      function render() {
+        const filled = Math.min(step, total),
+          k = Math.max(0, step - total),
+          back = step >= total
+        let ci = 0,
+          cj = 0
+        if (back) {
+          ci = k < ops.length ? ops[k].i : 0
+          cj = k < ops.length ? ops[k].j : 0
+        } else if (filled) {
+          ci = Math.floor((filled - 1) / b.length) + 1
+          cj = ((filled - 1) % b.length) + 1
+        }
+        const table = document.createElement('table')
+        const header = table.insertRow()
+        ;['', '∅', ...b].forEach((v) => {
+          const th = document.createElement('th')
+          th.textContent = v
+          header.append(th)
+        })
+        for (let i = 0; i <= a.length; i++) {
+          const row = table.insertRow()
+          const th = document.createElement('th')
+          th.textContent = i ? a[i - 1] : '∅'
+          row.append(th)
+          for (let j = 0; j <= b.length; j++) {
+            const cell = row.insertCell()
+            const shown = !i || !j || (i - 1) * b.length + j <= filled
+            cell.textContent = shown ? dp[i][j] : ''
+            if (shown && i && j && a[i - 1] === b[j - 1])
+              cell.classList.add('match')
+            if (back && ops.slice(0, k).some((o) => o.i === i && o.j === j))
+              cell.classList.add('visited')
+            if (i === ci && j === cj && (filled || back))
+              cell.classList.add('current')
+            if (
+              !back &&
+              filled &&
+              ((a[ci - 1] === b[cj - 1] && i === ci - 1 && j === cj - 1) ||
+                (a[ci - 1] !== b[cj - 1] &&
+                  ((i === ci - 1 && j === cj) || (i === ci && j === cj - 1))))
+            )
+              cell.classList.add('dep')
+          }
+        }
+        $('matrix').replaceChildren(table)
+        let msg
+        if (!back) {
+          msg = filled
+            ? `DP ${filled}/${total}：dp[${ci}][${cj}] = ${dp[ci][cj]}；${a[ci - 1] === b[cj - 1] ? '相同，左上 + 1' : '不同，取上方與左方最大值'}`
+            : '初始化：邊界為 0。'
+        } else {
+          msg =
+            k === ops.length
+              ? '回溯完成：已抵達 (0,0)。'
+              : `DP 完成，LCS 長度 ${dp[a.length][b.length]}。回溯 ${k}/${ops.length}：下一步 ${ops[k].type}「${ops[k].item}」`
+          if (k) msg += `；剛完成 ${ops[k - 1].type}。`
+        }
+        $('status').textContent = msg
+        function show(id, list) {
+          const el = $(id)
+          el.replaceChildren()
+          if (!list.length) {
+            el.textContent = '尚無操作'
+            return
+          }
+          for (const o of list) {
+            const d = document.createElement('div')
+            d.className = o.type
+            d.textContent =
+              { keep: '  ', insert: '+ ', delete: '- ' }[o.type] + o.item
+            el.append(d)
+          }
+        }
+        const done = ops.slice(0, k)
+        show('reverse', done)
+        show('output', done.slice().reverse())
+        $('stats').textContent =
+          k === ops.length && back
+            ? `保留 ${done.filter((o) => o.type === 'keep').length}｜新增 ${done.filter((o) => o.type === 'insert').length}｜刪除 ${done.filter((o) => o.type === 'delete').length}`
+            : ''
+        $('prev').disabled = step === 0
+        $('next').disabled = step === total + ops.length
+      }
+      $('reset').onclick = reset
+      $('prev').onclick = () => {
+        step--
+        render()
+      }
+      $('next').onclick = () => {
+        step++
+        render()
+      }
+      $('fill').onclick = () => {
+        step = total
+        render()
+      }
+      $('finish').onclick = () => {
+        step = total + ops.length
+        render()
+      }
+      $('source').textContent = [buildLcsTable, backtrackAlignment]
+        .map((fn) => fn.toString())
+        .join('\n\n')
+      reset()
+    </script>
+  </body>
+</html>

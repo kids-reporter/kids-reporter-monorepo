@@ -193,7 +193,10 @@ describe('shutdownHttpServer', () => {
     await new Promise((resolve) => setTimeout(resolve, 150))
     expect(exit).not.toHaveBeenCalledWith(1)
     expect(emitStructured).toHaveBeenCalledWith(
-      expect.objectContaining({ severity: 'ERROR', message: 'db down' })
+      expect.objectContaining({
+        severity: 'ERROR',
+        message: expect.stringMatching(/Error: db down[\s\S]*\bat /),
+      })
     )
   })
 })

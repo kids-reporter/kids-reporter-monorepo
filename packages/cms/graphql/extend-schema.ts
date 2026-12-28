@@ -4,11 +4,12 @@ import { emitStructured } from '@kids-reporter/logger'
 import _errors from '@twreporter/errors'
 import axios, { AxiosError } from 'axios'
 import { convertFromRaw } from 'draft-js'
-import { GraphQLError } from 'graphql'
+import { extendSchema, GraphQLError, type GraphQLSchema, parse } from 'graphql'
 
 import { RoleEnum } from '../constants/role-enum'
 import envVar from '../environment-variables'
 import type { Context } from '../types/index'
+import { saveVersionedPostUpdate } from './save-post-revision'
 
 const systemPrompt = `你是一位具有幽默感的閱讀陪伴精靈和出題助理，請回傳 JSON，格式固定如下：
 {
@@ -43,7 +44,7 @@ ${content}
 `
 }
 
-export const extendGraphqlSchema = graphql.extend(() => {
+const extendQueriesAndMutations = graphql.extend(() => {
   return {
     mutation: {
       generatePostQuestions: graphql.field({
@@ -400,3 +401,62 @@ export const extendGraphqlSchema = graphql.extend(() => {
     type: {},
   }
 })
+
+// Wrap Keystone's updatePost with revision checks for requests that include baseRevision.
+// The original resolver still handles access checks, hooks, and the write.
+export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
+  const schema = extendSchema(
+    extendQueriesAndMutations(baseSchema),
+    parse(`
+      input PostForceSaveInput {
+        revision: Int!
+        updatedAt: DateTime
+      }
+
+      extend input PostUpdateInput {
+        baseRevision: Int
+        forceSave: PostForceSaveInput
+      }
+    `)
+  )
+  const updatePost = schema.getMutationType()?.getFields().updatePost
+  const resolveUpdate = updatePost?.resolve
+  if (!updatePost || !resolveUpdate) {
+    throw new Error('Keystone updatePost resolver is unavailable')
+  }
+
+  updatePost.resolve = (source, args, context: Context, info) => {
+    const { baseRevision, forceSave, ...data } = args.data
+    if (
+      forceSave != null &&
+      (typeof baseRevision !== 'number' ||
+        forceSave.revision <= baseRevision ||
+        !Object.hasOwn(forceSave, 'updatedAt'))
+    ) {
+      throw new GraphQLError('請先確認要覆寫的文章版本')
+    }
+    if (baseRevision === undefined) {
+      // Regular API calls use the original resolver without recording a revision.
+      return resolveUpdate(source, { ...args, data }, context, info)
+    }
+
+    const postId = Number(args.where.id)
+    if (
+      baseRevision === null ||
+      baseRevision < 1 ||
+      !Number.isSafeInteger(postId) ||
+      postId <= 0 ||
+      String(postId) !== String(args.where.id)
+    ) {
+      throw new GraphQLError('版本化儲存需要文章 ID 和基準版號')
+    }
+    return saveVersionedPostUpdate(
+      context,
+      postId,
+      { baseRevision, forceSave, changes: data },
+      (txContext, changes) =>
+        resolveUpdate(source, { ...args, data: changes }, txContext, info)
+    )
+  }
+  return schema
+}
