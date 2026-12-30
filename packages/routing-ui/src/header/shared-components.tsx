@@ -119,6 +119,7 @@ type SearchInputSectionProps =
 
 export function SearchInputSection(props: SearchInputSectionProps) {
   const ref = useRef<HTMLInputElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const [isFocused, setIsFocused] = useState(false)
   const [searchValue, setSearchValue] = useState('')
   const closeMenu = useHeaderContext()?.closeMenu
@@ -151,12 +152,35 @@ export function SearchInputSection(props: SearchInputSectionProps) {
     setIsFocused(false)
   }, [mode, isSearchOpen])
 
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const wrapper = wrapperRef.current
+      if (!(event.target instanceof Node) || !wrapper) {
+        return
+      }
+      if (!wrapper.contains(event.target)) {
+        setIsFocused(false)
+      }
+    }
+
+    window.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [])
+
   return (
     <div
+      ref={wrapperRef}
       onFocus={() => setIsFocused(true)}
       onBlur={(event) => {
         const next = event.relatedTarget
-        if (next instanceof Node && event.currentTarget.contains(next)) {
+        if (next instanceof Node && wrapperRef.current?.contains(next)) {
+          return
+        }
+        // iOS reports relatedTarget as null for taps, including taps on the chips.
+        // Keep the list open so the click can land; outside pointerdown closes it.
+        if (next == null) {
           return
         }
         setIsFocused(false)
