@@ -12,6 +12,7 @@ import {
 } from '../icons'
 import type { MenuItem } from '../types'
 import { cn } from '../utils/cn'
+import { useHeaderContext } from './header-context'
 
 const searchFormVariants = cva(
   'ease-in-out h-full transition-all duration-300',
@@ -118,13 +119,21 @@ type SearchInputSectionProps =
 
 export function SearchInputSection(props: SearchInputSectionProps) {
   const ref = useRef<HTMLInputElement>(null)
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const [isFocused, setIsFocused] = useState(false)
   const [searchValue, setSearchValue] = useState('')
+  const closeMenu = useHeaderContext()?.closeMenu
 
   const mode = props.mode
   const isSearchOpen = mode === 'popover' && props.isSearchOpen
   const tags = props.tags
   const searchPlaceholder = props.searchPlaceholder
+
+  const closeInlineMenu = () => {
+    if (mode === 'inline') {
+      closeMenu?.()
+    }
+  }
 
   useBodyScrollLock({
     toLock: mode === 'popover' && isSearchOpen,
@@ -143,16 +152,46 @@ export function SearchInputSection(props: SearchInputSectionProps) {
     setIsFocused(false)
   }, [mode, isSearchOpen])
 
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const wrapper = wrapperRef.current
+      if (!(event.target instanceof Node) || !wrapper) {
+        return
+      }
+      if (!wrapper.contains(event.target)) {
+        setIsFocused(false)
+      }
+    }
+
+    window.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [])
+
   return (
     <div
+      ref={wrapperRef}
       onFocus={() => setIsFocused(true)}
-      onBlur={() => setIsFocused(false)}
+      onBlur={(event) => {
+        const next = event.relatedTarget
+        if (next instanceof Node && wrapperRef.current?.contains(next)) {
+          return
+        }
+        // iOS reports relatedTarget as null for taps, including taps on the chips.
+        // Keep the list open so the click can land; outside pointerdown closes it.
+        if (next == null) {
+          return
+        }
+        setIsFocused(false)
+      }}
       className={mode === 'inline' ? 'relative w-full' : 'h-11'}
     >
       <form
         role="search"
         method="get"
         action="/search"
+        onSubmit={closeInlineMenu}
         className={searchFormVariants({
           mode,
           isSearchOpen: mode === 'popover' ? isSearchOpen : undefined,
@@ -184,6 +223,8 @@ export function SearchInputSection(props: SearchInputSectionProps) {
               key={keyword}
               className="px-3 py-1 font-bold cursor-pointer rounded-full bg-neutral-200 prose-p2 text-neutral-900 transition-colors duration-200 hover:bg-red-500 hover:text-neutral-white"
               href={`/search?q=${encodeURIComponent(keyword)}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={closeInlineMenu}
             >
               {keyword}
             </a>
